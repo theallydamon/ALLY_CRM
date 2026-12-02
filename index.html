@@ -4089,8 +4089,8 @@ function TodayRoutine() {
   );
 }
 
-/* Both HOME profiles show the daily routine. Personal also opens on Life Admin and
-   creative priorities; work retains its MAMA dashboard below the routine. */
+/* Personal HOME opens on the full Life Admin reading surface, then creative priorities and the
+   existing scheduling grid. The work profile retains its MAMA dashboard. */
 function PersonalModule({ ally, mama, setAlly, setMama, go, q, navRequest, navigateToTask, completeTask, cal, onSchedule, onMove, onResize, onUnschedule, onDeleteEvent, syncTick, profile }) {
   const openCalendarTask = (id) => {
     const parts = String(id || "").split(":");
@@ -4103,7 +4103,7 @@ function PersonalModule({ ally, mama, setAlly, setMama, go, q, navRequest, navig
   };
   return (
     <section style={{ width: "100%", margin: 0, textAlign: "left" }}>
-      <TodayRoutine />
+      {profile && profile.id === "personal" && <TodayRoutine />}
       {profile && profile.id === "personal" && <LifeAdminModule data={ally} setData={setAlly} q={q} home />}
       <div style={profile && profile.id === "personal" ? { marginTop: 56, paddingTop: 28, borderTop: `1px solid ${LINE}` } : undefined}>
       <PriorityDashboard ally={ally} mama={mama} go={go} setAlly={setAlly} setMama={setMama} navigateToTask={navigateToTask} completeTask={completeTask} schedule={currentSchedule(ally.schedule)} onlyPillar={profile ? profile.homePillar : null} profile={profile} />
