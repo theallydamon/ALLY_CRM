@@ -461,6 +461,14 @@ const VIEW_PROFILES = {
     homePillars: ["content", "brandContent", "music"],
   },
 };
+const CRM_FEEDBACK_MARKER = /^[ \t\u00a0]*(?:#{1,6}[ \t]+)?(?:(\*\*|__|\*|_)FEEDBACK[ \t\u00a0]*[:\-\u2013\u2014]\1[ \t\u00a0]*|FEEDBACK(?:[ \t\u00a0]*[:\-\u2013\u2014][ \t\u00a0]*|[ \t\u00a0]*(?=\r?$))|(\*\*|__|\*|_)FEEDBACK\2[ \t\u00a0]*(?:[:\-\u2013\u2014][ \t\u00a0]*|(?=\r?$)))/mi;
+
+function hasTaskFeedback(description) {
+  const text = String(description || "");
+  const marker = CRM_FEEDBACK_MARKER.exec(text);
+  return !!marker && text.slice(marker.index + marker[0].length).trim() !== "";
+}
+
 /* Which Google accounts land on the work profile by default. Lower-cased on comparison. */
 const WORK_PROFILE_EMAILS = ["ally@mama.co.za"];
 const profileForEmail = (email) => (WORK_PROFILE_EMAILS.includes(String(email || "").trim().toLowerCase()) ? "work" : "personal");
@@ -3291,6 +3299,7 @@ MiniTaskList "done" toggle used under Creators/Deals/Clients) gets removed
                          (completed items are already excluded from collectPriorityTasks regardless of how long they
                               linger). Items with no doneAt (older data from before this existed) are left alone rather
                                    than guessed at.
+                                        Work tasks with owner feedback are retained so the logger can read them after completion.
                                         Scope: this only touches actual disposable to-do lists (Admin Tasks, Life Admin, and the
                                              MiniTaskList sub-tasks under Creators/Deals/Clients). It does NOT touch
      Content (Posted ideas stay until you hit "Clear posted archive"), Song stages, the Deals
@@ -3300,6 +3309,8 @@ MiniTaskList "done" toggle used under Creators/Deals/Clients) gets removed
   useEffect(() => {
     const STALE_MS = 12 * 60 * 60 * 1000;
     const stale = (t) => !!t.doneAt && Date.now() - t.doneAt > STALE_MS;
+    // Keep feedback and its task context available to the Worker across scheduled runs.
+    const staleWorkTask = (t) => stale(t) && !hasTaskFeedback(t.description);
     const sweep = () => {
       if (!loaded.current) return;
       const a = allyRef.current, m = mamaRef.current;
@@ -3321,10 +3332,10 @@ MiniTaskList "done" toggle used under Creators/Deals/Clients) gets removed
       if (aChanged) setAlly((prev) => ({ ...prev, lifeAdmin: { ...prev.lifeAdmin, items: lifeAdminItems }, deals: { ...prev.deals, deals: dealsDeals, clients: dealsClients } }));
 
       let mChanged = false;
-      const adminTasks = m.tasks.filter((t) => !(t.status === "Done" && stale(t)));
+      const adminTasks = m.tasks.filter((t) => !(t.status === "Done" && staleWorkTask(t)));
       if (adminTasks.length !== m.tasks.length) mChanged = true;
       const creators = m.creators.map((cr) => {
-        const tasks = (cr.tasks || []).filter((t) => !(t.done && stale(t)));
+        const tasks = (cr.tasks || []).filter((t) => !(t.done && staleWorkTask(t)));
         if (tasks.length !== (cr.tasks || []).length) mChanged = true;
         return tasks.length !== (cr.tasks || []).length ? { ...cr, tasks } : cr;
       });
