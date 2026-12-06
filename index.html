@@ -1788,17 +1788,39 @@ function useSkitRegistry(crmUser, ally, enabled = true) {
     const meta = await sheetFetch("?fields=sheets.properties(sheetId,title,gridProperties)");
     const sheetMap = new Map((meta.sheets || []).map((sheet) => [sheet.properties.title, sheet.properties]));
     const grouped = Object.fromEntries(SKIT_TABS.map((tab) => [tab, []]));
-    (items || []).forEach((item) => grouped[skitTab(item.status)].push(skitRow(item, updatedAt)));
+    (items || []).forEach((item) => grouped[skitTab(item.status)].push(item));
+    // H:S belong to the skit ID, not the physical row. Read every stage before
+    // rewriting any of them so metrics follow scripts across moves and reorders.
+    const savedRegularById = new Map();
+    await Promise.all(SKIT_TABS.map(async (tab) => {
+      const prop = sheetMap.get(tab);
+      if (!prop) throw new Error(`Missing ${tab} tab in the skit registry.`);
+      const rowCount = (prop.gridProperties && prop.gridProperties.rowCount) || 1000;
+      if (rowCount <= 4) return;
+      const saved = await sheetFetch(`?ranges=${encodeURIComponent(`'${tab}'!A5:S${rowCount}`)}&fields=sheets(data(rowData(values(userEnteredValue,note))))`);
+      const rows = (((saved.sheets || [])[0] || {}).data || []).flatMap((data) => data.rowData || []);
+      rows.forEach((row) => {
+        const values = row.values || [];
+        const id = values[0]?.userEnteredValue?.stringValue;
+        if (!id) return;
+        if (savedRegularById.has(id)) throw new Error(`Duplicate skit ID ${id} in registry stage tabs.`);
+        savedRegularById.set(id, values.slice(7, 19));
+      });
+    }));
     const requests = [];
     SKIT_TABS.forEach((tab) => {
       const prop = sheetMap.get(tab);
-      if (!prop) throw new Error(`Missing ${tab} tab in the skit registry.`);
       const sheetId = prop.sheetId;
       const rowCount = (prop.gridProperties && prop.gridProperties.rowCount) || 1000;
-      const repeatRange = { sheetId, startRowIndex: 4, startColumnIndex: 0, endColumnIndex: 7 };
+      const repeatRange = { sheetId, startRowIndex: 4, startColumnIndex: 0, endColumnIndex: 19 };
       if (rowCount > 4) repeatRange.endRowIndex = rowCount;
-      requests.push({ repeatCell: { range: repeatRange, cell: {}, fields: "userEnteredValue" } });
-      if (grouped[tab].length) requests.push({ updateCells: { range: { sheetId, startRowIndex: 4, startColumnIndex: 0 }, rows: grouped[tab].map((row) => ({ values: row.map((value) => ({ userEnteredValue: { stringValue: String(value) } })) })), fields: "userEnteredValue" } });
+      requests.push({ repeatCell: { range: repeatRange, cell: {}, fields: "userEnteredValue,note" } });
+      if (grouped[tab].length) requests.push({ updateCells: { start: { sheetId, rowIndex: 4, columnIndex: 0 }, rows: grouped[tab].map((item) => {
+        const values = skitRow(item, updatedAt).map((value) => ({ userEnteredValue: { stringValue: String(value) } }));
+        const saved = savedRegularById.get(item.id) || [];
+        for (let column = 0; column < 12; column++) values.push(saved[column] || {});
+        return { values };
+      }), fields: "userEnteredValue,note" } });
     });
     const brandProp = sheetMap.get(BRANDED_SKIT_TAB);
     if (!brandProp) throw new Error(`Missing ${BRANDED_SKIT_TAB} tab in the skit registry.`);
