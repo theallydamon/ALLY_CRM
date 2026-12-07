@@ -30,7 +30,7 @@
 <script src="functions/brand-identity.js?v=20261031-practical"></script>
 <script src="functions/brand-content.js?v=20261031-grouped"></script>
 <link rel="stylesheet" href="brand-deals.css?v=20261031-practical" />
-<link rel="stylesheet" href="bodybuilding.css" />
+<link rel="stylesheet" href="bodybuilding.css?v=2" />
 <!-- Google Identity Services. Provides google.accounts.oauth2 for the Calendar access token.
      Deliberately separate from Firebase Auth: Firebase signs you IN (identity), GIS grants the
      app permission to touch your CALENDAR (authorisation). They are different concerns and
@@ -404,7 +404,7 @@ const MODULES = {
   content:   { icon: "content",   label: "CONTENT",    accent: C.accent, bg: C.accentBg },
   brandContent: { icon: "deals", label: "BRAND DEALS", accent: C.accent, bg: C.accentBg },
   musicContent: { icon: "music", label: "MUSIC CONTENT", accent: C.accent, bg: C.accentBg },
-  bodybuilding: { icon: "bodybuilding", label: "BODYBUILDING", accent: "#d9ff88", bg: C.accentBg },
+  bodybuilding: { icon: "bodybuilding", label: "BODYBUILDING", accent: "#a99aff", bg: C.accentBg },
   lifeAdmin: { icon: "lifeAdmin", label: "LIFE ADMIN", accent: C.accent, bg: C.accentBg },
   /* not in the bottom strip; reached from cards/chains but still need identity when rendered */
   unlocks:   { icon: "unlocks",   label: "Unlocks",    accent: C.accent, bg: C.accentBg },
@@ -3577,6 +3577,15 @@ if (mChanged) setMama((prev) => ({ ...prev, tasks: adminTasks, creators }));
            Replaces the old left sidebar rail. HOME is the centre button and is visually larger;
            .navbtn-home carries that difference so the shared .navbtn rules stay simple. */
         .navbtn { transition: background 0.15s, color 0.15s; }
+        .main-nav-five { --nav-width: 112px; }
+        .main-nav-five .navbtn { flex: 0 1 var(--nav-width); min-width: 0; }
+        .main-nav .navbtn-label-compact { display: none; }
+        @media (max-width: 760px) {
+          .main-nav.main-nav-five { gap: 3px !important; padding-inline: 6px !important; }
+          .main-nav-five .navbtn-label-full { display: none !important; }
+          .main-nav.main-nav-five .navbtn-label-compact { display: block; }
+          .main-nav-five .navbtn-badge { right: max(2px, calc(50% - 26px)) !important; }
+        }
         .navbtn:hover { background: ${FILL} !important; }
         .navbtn:hover .navbtn-glyph { color: ${C.ink} !important; }
 
@@ -3693,7 +3702,7 @@ if (mChanged) setMama((prev) => ({ ...prev, tasks: adminTasks, creators }));
           .page-h1 { font-size: 21px; }
           .btn-label { display: none; }
           .scroll { padding: 16px 14px !important; }
-          .navbtn-label { display: none !important; }
+          .main-nav:not(.main-nav-five) .navbtn-label { display: none !important; }
         }
       `}</style>
 
@@ -3775,12 +3784,13 @@ if (mChanged) setMama((prev) => ({ ...prev, tasks: adminTasks, creators }));
 
           {/* Active profile navigation. HOME stays prominent; personal creative pipelines are
               peers. The work profile retains its existing four-tab order. */}
-          <nav aria-label="Main navigation" className="main-nav" style={{ flexShrink: 0, borderTop: `1px solid ${LINE}`, background: "rgba(10,10,12,0.82)", backdropFilter: "blur(18px)", WebkitBackdropFilter: "blur(18px)", padding: "8px 12px max(10px, env(safe-area-inset-bottom))", display: "flex", alignItems: "flex-end", justifyContent: "center", gap: 6 }}>
+          <nav aria-label="Main navigation" className={visibleTabs.length === 5 ? "main-nav main-nav-five" : "main-nav"} style={{ flexShrink: 0, borderTop: `1px solid ${LINE}`, background: "rgba(10,10,12,0.82)", backdropFilter: "blur(18px)", WebkitBackdropFilter: "blur(18px)", padding: "8px 12px max(10px, env(safe-area-inset-bottom))", display: "flex", alignItems: "flex-end", justifyContent: "center", gap: 6 }}>
             {visibleTabs.map((t) => {
               const on = tab === t;
               const info = MODULES[t];
               const isHome = t === "overview";
               const roomy = visibleTabs.length <= 4;
+              const compactLabel = { brandContent: "BRANDS", musicContent: "MUSIC", bodybuilding: "TRAINING" }[t];
               const Glyph = NAV_ICONS[info.icon];
               return (
                 <button key={t} className={`navbtn${isHome ? " navbtn-home" : ""}`} onClick={() => (t === "mama" ? goMamaCreators() : go(t))} title={info.label} aria-label={info.label} aria-current={on ? "page" : undefined}
@@ -3789,8 +3799,11 @@ if (mChanged) setMama((prev) => ({ ...prev, tasks: adminTasks, creators }));
                     border: `1px solid ${on ? (isHome ? C.accentLine : LINE) : "transparent"}`,
                     background: on ? (isHome ? C.accentBg : "rgba(255,255,255,0.07)") : "transparent" }}>
                   <Glyph className="navbtn-glyph" size={isHome ? 25 : 21} color={on ? (isHome ? C.accent : C.ink) : MUT} strokeWidth={on ? 2.2 : 1.8} style={{ transition: "color 0.15s" }} />
-                  <span className="navbtn-label" style={{ fontWeight: 700, fontSize: isHome ? 9.5 : 9, letterSpacing: "0.08em", whiteSpace: "nowrap", color: on ? (isHome ? C.accent : C.ink) : MUT }}>{info.label}</span>
-                  {badges[t] ? <span style={{ position: "absolute", top: 3, right: isHome ? 10 : 7, minWidth: 17, height: 17, borderRadius: 99, background: C.accent, color: "#fff", fontSize: 10, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", padding: "0 5px" }}>{badges[t]}</span> : null}
+                  <span className="navbtn-label" style={{ fontWeight: 700, fontSize: isHome ? 9.5 : 9, letterSpacing: "0.08em", whiteSpace: "nowrap", color: on ? (isHome ? C.accent : C.ink) : MUT }}>
+                    <span className={compactLabel ? "navbtn-label-full" : undefined}>{info.label}</span>
+                    {compactLabel && <span className="navbtn-label-compact">{compactLabel}</span>}
+                  </span>
+                  {badges[t] ? <span className="navbtn-badge" style={{ position: "absolute", top: 3, right: isHome ? 10 : 7, minWidth: 17, height: 17, borderRadius: 99, background: C.accent, color: "#fff", fontSize: 10, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", padding: "0 5px" }}>{badges[t]}</span> : null}
                 </button>
               );
             })}
@@ -3863,6 +3876,20 @@ function BodybuildingModule({ planRef }) {
   }
 
   const week = plan?.weeks[weekIndex];
+  const macroColors = { Protein: "#a99aff", Carbs: "#71d8ff", Fats: "#ffab9a" };
+  const macros = (plan?.targets || []).flatMap(([label, value]) => {
+    const grams = Number(value.match(/^(\d+(?:\.\d+)?)\s*g$/i)?.[1]);
+    return macroColors[label] && grams > 0
+      ? [{ label, value, color: macroColors[label], energy: grams * (label === "Fats" ? 9 : 4) }]
+      : [];
+  });
+  const macroEnergy = macros.reduce((total, macro) => total + macro.energy, 0);
+  let angle = 0;
+  const chartStops = macros.map((macro) => {
+    const start = angle;
+    angle += macro.energy / macroEnergy * 100;
+    return `${macro.color} ${start}% ${angle}%`;
+  });
   const source = typeof plan?.source === "string" && plan.source.startsWith("https://mail.google.com/") ? plan.source : null;
   const mealName = (index, day) => weekIndex === 2 && day === 3 && index === 3 ? "Pre-workout" : BODYBUILDING_MEALS[index];
 
@@ -3882,9 +3909,26 @@ function BodybuildingModule({ planRef }) {
       {loading && <p role="status">Loading meal plan…</p>}
       {!loading && !plan && !error && <p>Choose your meal plan JSON file to add it to this tab.</p>}
       {plan && <>
-        <dl className="bb-targets" aria-label="Daily nutrition targets">
-          {plan.targets.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-        </dl>
+        <div className="bb-nutrition">
+          <div className="bb-nutrition-copy">
+            <h2>Daily nutrition targets</h2>
+            <dl className="bb-targets">
+              {plan.targets.map(([label, value]) => <div key={label} style={{ "--metric": macroColors[label] }}>
+                <dt>{label}</dt><dd>{value}</dd>
+              </div>)}
+            </dl>
+          </div>
+          {macros.length === 3 && <figure className="bb-chart" aria-label="Calorie share from each macro">
+            <div className="bb-donut" aria-hidden="true" style={{ background: `conic-gradient(${chartStops.join(",")})` }} />
+            <figcaption>
+              <strong>Macro split by calories</strong>
+              <ul>{macros.map((macro) => <li key={macro.label}>
+                <span className="bb-dot" style={{ background: macro.color }} />{macro.label}
+                <b>{(macro.energy / macroEnergy * 100).toFixed(1)}%</b>
+              </li>)}</ul>
+            </figcaption>
+          </figure>}
+        </div>
         <div className="bb-select" role="group" aria-label="Choose a week">
           {plan.weeks.map((entry, index) => (
             <button key={index} type="button" aria-pressed={index === weekIndex} onClick={() => setWeekIndex(index)}>Week {index + 1}</button>
@@ -3917,7 +3961,7 @@ function BodybuildingModule({ planRef }) {
           </div>
           <h3>{BODYBUILDING_DAYS[dayIndex]}</h3>
           <div className="bb-meals">
-            {week.days[dayIndex].map((meal, index) => <article key={index} className="bb-meal">
+            {week.days[dayIndex].map((meal, index) => <article key={index} className="bb-meal" data-meal={index}>
               <h4>{mealName(index, dayIndex)}</h4>
               {meal.includes(" · ") ? <ul>{meal.split(" · ").map((item) => <li key={item}>{item}</li>)}</ul> : <p>{meal}</p>}
             </article>)}
