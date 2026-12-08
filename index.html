@@ -30,7 +30,7 @@
 <script src="functions/brand-identity.js?v=20261031-practical"></script>
 <script src="functions/brand-content.js?v=20261031-grouped"></script>
 <link rel="stylesheet" href="brand-deals.css?v=20261031-practical" />
-<link rel="stylesheet" href="bodybuilding.css?v=2" />
+<link rel="stylesheet" href="bodybuilding.css?v=3" />
 <!-- Google Identity Services. Provides google.accounts.oauth2 for the Calendar access token.
      Deliberately separate from Firebase Auth: Firebase signs you IN (identity), GIS grants the
      app permission to touch your CALENDAR (authorisation). They are different concerns and
@@ -404,7 +404,7 @@ const MODULES = {
   content:   { icon: "content",   label: "CONTENT",    accent: C.accent, bg: C.accentBg },
   brandContent: { icon: "deals", label: "BRAND DEALS", accent: C.accent, bg: C.accentBg },
   musicContent: { icon: "music", label: "MUSIC CONTENT", accent: C.accent, bg: C.accentBg },
-  bodybuilding: { icon: "bodybuilding", label: "BODYBUILDING", accent: "#a99aff", bg: C.accentBg },
+  bodybuilding: { icon: "bodybuilding", label: "BODYBUILDING", accent: C.accent, bg: C.accentBg },
   lifeAdmin: { icon: "lifeAdmin", label: "LIFE ADMIN", accent: C.accent, bg: C.accentBg },
   /* not in the bottom strip; reached from cards/chains but still need identity when rendered */
   unlocks:   { icon: "unlocks",   label: "Unlocks",    accent: C.accent, bg: C.accentBg },
@@ -3852,7 +3852,7 @@ function readBodybuildingPlan(json) {
 
 function DailyBodybuildingPlan({ plan }) {
   const [group, setGroup] = React.useState(plan.groups[0][0]);
-  const colors = ["#a99aff", "#71d8ff", "#ffab9a"];
+  const colors = [C.accent, C.sky, C.mint];
   const mealMacros = Array.isArray(plan.mealMacros) && plan.mealMacros.length === plan.meals.length &&
     plan.mealMacros.every((row) => Array.isArray(row) && row.length === 3 &&
       row.every((grams) => Number.isFinite(grams) && grams >= 0)) ? plan.mealMacros : null;
@@ -3916,9 +3916,7 @@ function DailyBodybuildingPlan({ plan }) {
           <h4>{target}</h4><ul>{foods.map((food) => <li key={food}>{food}</li>)}</ul>
         </article>)}
       </div>
-      <p>{plan.macroNote}</p>
     </section>}
-    <details className="bb-notes"><summary>How to weigh portions</summary><p>{plan.weights}</p></details>
   </>;
 }
 
@@ -3966,7 +3964,7 @@ function BodybuildingModule({ planRef }) {
   }
 
   const week = plan?.weeks?.[weekIndex];
-  const macroColors = { Protein: "#a99aff", Carbs: "#71d8ff", Fats: "#ffab9a" };
+  const macroColors = { Protein: C.accent, Carbs: C.sky, Fats: C.mint };
   const macros = (plan?.targets || []).flatMap(([label, value]) => {
     const grams = Number(value.match(/^(\d+(?:\.\d+)?)\s*g$/i)?.[1]);
     return macroColors[label] && grams > 0
