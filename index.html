@@ -3822,6 +3822,20 @@ function readBodybuildingPlan(json) {
   const phrase = (value) => typeof value === "string" && value.trim().length > 0;
   const pairs = (value) => Array.isArray(value) && value.every((pair) =>
     Array.isArray(pair) && pair.length === 2 && pair.every(phrase));
+  if (plan?.version === 2) {
+    const foodLists = (entries) => Array.isArray(entries) && entries.length > 0 &&
+      entries.every((entry) => Array.isArray(entry) && entry.length === 2 &&
+        phrase(entry[0]) && Array.isArray(entry[1]) && entry[1].length > 0 && entry[1].every(phrase)) &&
+      new Set(entries.map(([label]) => label)).size === entries.length;
+    if (!phrase(plan.title) || !phrase(plan.weights) || !Number.isFinite(plan.calories) || plan.calories <= 0 ||
+        !Array.isArray(plan.macros) || plan.macros.length !== 3 ||
+        !["Protein", "Carbs", "Fats"].every((label, i) => Array.isArray(plan.macros[i]) &&
+          plan.macros[i][0] === label && Number.isFinite(plan.macros[i][1]) && plan.macros[i][1] > 0) ||
+        !foodLists(plan.groups) || !foodLists(plan.meals)) {
+      throw new Error("Choose a valid daily meal plan file.");
+    }
+    return plan;
+  }
   if (plan?.version !== 1 || !phrase(plan.title) || !phrase(plan.weights) ||
       !pairs(plan.targets) || !pairs(plan.notes) || !Array.isArray(plan.weeks) ||
       plan.weeks.length !== 6 || !plan.weeks.every((week) =>
@@ -3830,6 +3844,56 @@ function readBodybuildingPlan(json) {
     throw new Error("Choose a valid six-week meal plan file.");
   }
   return plan;
+}
+
+function DailyBodybuildingPlan({ plan }) {
+  const [group, setGroup] = React.useState(plan.groups[0][0]);
+  const colors = ["#a99aff", "#71d8ff", "#ffab9a"];
+  const energy = plan.macros.map(([, grams], i) => grams * (i === 2 ? 9 : 4));
+  const total = energy.reduce((sum, value) => sum + value, 0);
+  let stop = 0;
+  const stops = energy.map((value, i) => {
+    const start = stop;
+    stop += 100 * value / total;
+    return `${colors[i]} ${start}% ${stop}%`;
+  });
+  return <>
+    <div className="bb-nutrition">
+      <div className="bb-nutrition-copy">
+        <h2>Daily nutrition targets</h2>
+        <dl className="bb-targets">
+          <div><dt>Calories</dt><dd>{plan.calories.toLocaleString()} kcal</dd></div>
+          {plan.macros.map(([label, grams], i) => <div key={label} style={{ "--metric": colors[i] }}>
+            <dt>{label}</dt><dd>{grams} g</dd>
+          </div>)}
+        </dl>
+      </div>
+      <figure className="bb-chart">
+        <div className="bb-donut" aria-hidden="true" style={{ background: `conic-gradient(${stops.join(",")})` }} />
+        <figcaption><strong>Macro split by calories</strong><ul>
+          {plan.macros.map(([label], i) => <li key={label}>
+            <span className="bb-dot" style={{ background: colors[i] }} />{label}
+            <b>{(100 * energy[i] / total).toFixed(1)}%</b>
+          </li>)}
+        </ul></figcaption>
+      </figure>
+    </div>
+    <h2>Food options</h2>
+    <div className="bb-select" role="group" aria-label="Food groups">
+      {plan.groups.map(([label]) => <button key={label} type="button" aria-pressed={group === label}
+        onClick={() => setGroup(label)}>{label}</button>)}
+    </div>
+    <article className="bb-meal" aria-live="polite"><ul>
+      {(plan.groups.find(([label]) => label === group) || plan.groups[0])[1].map((food) => <li key={food}>{food}</li>)}
+    </ul></article>
+    <h2>Meals and portions</h2>
+    <div className="bb-meals">
+      {plan.meals.map(([label, foods], i) => <details className="bb-meal" data-meal={i} key={label}>
+        <summary>{label}</summary><ul>{foods.map((food) => <li key={food}>{food}</li>)}</ul>
+      </details>)}
+    </div>
+    <details className="bb-notes"><summary>How to weigh portions</summary><p>{plan.weights}</p></details>
+  </>;
 }
 
 function BodybuildingModule({ planRef }) {
@@ -3875,7 +3939,7 @@ function BodybuildingModule({ planRef }) {
     }
   }
 
-  const week = plan?.weeks[weekIndex];
+  const week = plan?.weeks?.[weekIndex];
   const macroColors = { Protein: "#a99aff", Carbs: "#71d8ff", Fats: "#ffab9a" };
   const macros = (plan?.targets || []).flatMap(([label, value]) => {
     const grams = Number(value.match(/^(\d+(?:\.\d+)?)\s*g$/i)?.[1]);
@@ -3898,7 +3962,7 @@ function BodybuildingModule({ planRef }) {
       <header className="bb-hero">
         <div>
           <h1>{plan?.title || "Bodybuilding meal plan"}</h1>
-          {plan && <p>6 weeks · 7 days per week · 5 meals per day</p>}
+          {plan?.version === 1 && <p>6 weeks · 7 days per week · 5 meals per day</p>}
         </div>
         <label className="bb-import">
           {saving ? "Saving…" : plan ? "Replace plan" : "Import meal plan"}
@@ -3908,7 +3972,8 @@ function BodybuildingModule({ planRef }) {
       {error && <p role="alert">{error}</p>}
       {loading && <p role="status">Loading meal plan…</p>}
       {!loading && !plan && !error && <p>Choose your meal plan JSON file to add it to this tab.</p>}
-      {plan && <>
+      {plan?.version === 2 && <DailyBodybuildingPlan plan={plan} />}
+      {plan?.version === 1 && <>
         <div className="bb-nutrition">
           <div className="bb-nutrition-copy">
             <h2>Daily nutrition targets</h2>
