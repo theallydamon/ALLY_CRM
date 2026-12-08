@@ -1792,10 +1792,10 @@ function useSkitRegistry(crmUser, ally, enabled = true) {
     const sheetMap = new Map((meta.sheets || []).map((sheet) => [sheet.properties.title, sheet.properties]));
     const grouped = Object.fromEntries(SKIT_TABS.map((tab) => [tab, []]));
     (items || []).forEach((item) => grouped[skitTab(item.status)].push(item));
-    // H:S belong to the skit ID, not the physical row. Read every stage before
-    // rewriting any of them so metrics follow scripts across moves and reorders.
+    // Posted H:S is calculated from Instagram reel links keyed by permanent Skit ID.
+    // The CRM owns only A:G on Posted. Preserve any annotations on other stages.
     const savedRegularById = new Map();
-    await Promise.all(SKIT_TABS.map(async (tab) => {
+    await Promise.all(SKIT_TABS.filter((tab) => tab !== "Posted").map(async (tab) => {
       const prop = sheetMap.get(tab);
       if (!prop) throw new Error(`Missing ${tab} tab in the skit registry.`);
       const rowCount = (prop.gridProperties && prop.gridProperties.rowCount) || 1000;
@@ -1815,13 +1815,17 @@ function useSkitRegistry(crmUser, ally, enabled = true) {
       const prop = sheetMap.get(tab);
       const sheetId = prop.sheetId;
       const rowCount = (prop.gridProperties && prop.gridProperties.rowCount) || 1000;
-      const repeatRange = { sheetId, startRowIndex: 4, startColumnIndex: 0, endColumnIndex: 19 };
-      if (rowCount > 4) repeatRange.endRowIndex = rowCount;
+      const requiredRows = Math.max(rowCount, grouped[tab].length + 4);
+      if (requiredRows > rowCount) requests.push({ appendDimension: { sheetId, dimension: "ROWS", length: requiredRows - rowCount } });
+      if (requiredRows <= 4) return;
+      const repeatRange = { sheetId, startRowIndex: 4, endRowIndex: requiredRows, startColumnIndex: 0, endColumnIndex: tab === "Posted" ? 7 : 19 };
       requests.push({ repeatCell: { range: repeatRange, cell: {}, fields: "userEnteredValue,note" } });
       if (grouped[tab].length) requests.push({ updateCells: { start: { sheetId, rowIndex: 4, columnIndex: 0 }, rows: grouped[tab].map((item) => {
         const values = skitRow(item, updatedAt).map((value) => ({ userEnteredValue: { stringValue: String(value) } }));
-        const saved = savedRegularById.get(item.id) || [];
-        for (let column = 0; column < 12; column++) values.push(saved[column] || {});
+        if (tab !== "Posted") {
+          const saved = savedRegularById.get(item.id) || [];
+          for (let column = 0; column < 12; column++) values.push(saved[column] || {});
+        }
         return { values };
       }), fields: "userEnteredValue,note" } });
     });
