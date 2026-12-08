@@ -424,7 +424,7 @@ const BRAND_DEALS_MOD = { icon: "deals", label: "BRAND DEALS", accent: C.accent,
 
 /* Personal navigation: Life Admin lives on HOME; each creative pipeline has its own tab.
    Retired modules and their saved data remain untouched. Active tabs come from VIEW_PROFILES. */
-const TAB_ORDER = ["overview", "content", "brandContent", "musicContent"];
+const TAB_ORDER = ["overview", "content", "brandContent"];
 
 /* ---------- VIEW PROFILES: one app, two faces ----------
    Added 28 Aug 2026 at the owner's instruction, to give the work laptop a MAMA-only CRM without
@@ -457,10 +457,10 @@ const VIEW_PROFILES = {
   personal: {
     id: "personal",
     label: "Personal",
-    tabs: ["overview", "content", "brandContent", "musicContent"],
+    tabs: ["overview", "content", "brandContent"],
     homePillar: null,
     homeSubs: false,
-    homePillars: ["content", "brandContent", "music"],
+    homePillars: ["content", "brandContent"],
   },
 };
 const CRM_FEEDBACK_MARKER = /^[ \t\u00a0]*(?:#{1,6}[ \t]+)?(?:(\*\*|__|\*|_)FEEDBACK[ \t\u00a0]*[:\-\u2013\u2014]\1[ \t\u00a0]*|FEEDBACK(?:[ \t\u00a0]*[:\-\u2013\u2014][ \t\u00a0]*|[ \t\u00a0]*(?=\r?$))|(\*\*|__|\*|_)FEEDBACK\2[ \t\u00a0]*(?:[:\-\u2013\u2014][ \t\u00a0]*|(?=\r?$)))/mi;
@@ -2488,10 +2488,11 @@ function AllyCRM() {
      task chip on HOME lands somewhere real in both. navRequest itself is deliberately NOT
      rewritten — Creators and MamaModule both key off navRequest.navTab === "mama" and still must. */
   const resolveNavTab = (navTab, navSub) => {
+    if (navTab === "musicContent" || (navTab === "content" && navSub === "musicContent")) return "overview";
     if (profile.id === "personal") {
       if (navTab === "lifeAdmin") return "overview";
       if (navTab === "deals") return "brandContent";
-      if (navTab === "content") return navSub === "brandDeals" ? "brandContent" : navSub === "musicContent" ? "musicContent" : "content";
+      if (navTab === "content") return navSub === "brandDeals" ? "brandContent" : "content";
     }
     if (profile.id !== "work" || navTab !== "mama") return navTab;
     return navSub === "adminTasks" ? "adminTasks" : navSub === "aiTasks" ? "aiTasks" : "creators";
@@ -3768,7 +3769,7 @@ if (mChanged) setMama((prev) => ({ ...prev, tasks: adminTasks, creators }));
                 </div>
               )}
               {tab === "overview" && <PersonalModule ally={ally} mama={mama} go={goFromHome} setAlly={setAlly} setMama={setMama} q={q} navRequest={navRequest} navigateToTask={navigateToTask} completeTask={completeTask} cal={cal} onSchedule={scheduleTask} onMove={moveScheduled} onResize={resizeScheduled} onUnschedule={unscheduleTask} onDeleteEvent={deleteOrphanEvent} syncTick={syncTick} profile={profile} />}
-              {["content", "musicContent"].includes(tab) && <ContentModule pipeline={tab} data={ally} setData={setAlly} q={q} navRequest={navRequest} onContentSchedule={syncContentCalendar} registry={registry} />}
+              {tab === "content" && <ContentModule pipeline={tab} data={ally} setData={setAlly} q={q} navRequest={navRequest} onContentSchedule={syncContentCalendar} registry={registry} />}
               {tab === "bodybuilding" && planRef && <BodybuildingModule key={user.uid} planRef={planRef} />}
               {tab === "lifeAdmin" && <LifeAdminModule data={ally} setData={setAlly} q={q} />}
               {["brandContent", "deals"].includes(tab) && <DealsModule data={ally} setData={setAlly} q={q} navRequest={navRequest} onContentSchedule={syncContentCalendar} registry={registry} />}
@@ -3831,7 +3832,10 @@ function readBodybuildingPlan(json) {
         !Array.isArray(plan.macros) || plan.macros.length !== 3 ||
         !["Protein", "Carbs", "Fats"].every((label, i) => Array.isArray(plan.macros[i]) &&
           plan.macros[i][0] === label && Number.isFinite(plan.macros[i][1]) && plan.macros[i][1] > 0) ||
-        !foodLists(plan.groups) || !foodLists(plan.meals)) {
+        !foodLists(plan.groups) || !foodLists(plan.meals) ||
+        (plan.swapGuide !== undefined && (!Array.isArray(plan.swapGuide) || !plan.swapGuide.every((entry) =>
+          Array.isArray(entry) && entry.length === 3 && phrase(entry[0]) && phrase(entry[1]) &&
+          Array.isArray(entry[2]) && entry[2].every(phrase)) || !phrase(plan.mealRule) || !phrase(plan.macroNote)))) {
       throw new Error("Choose a valid daily meal plan file.");
     }
     return plan;
@@ -3849,6 +3853,10 @@ function readBodybuildingPlan(json) {
 function DailyBodybuildingPlan({ plan }) {
   const [group, setGroup] = React.useState(plan.groups[0][0]);
   const colors = ["#a99aff", "#71d8ff", "#ffab9a"];
+  const mealMacros = Array.isArray(plan.mealMacros) && plan.mealMacros.length === plan.meals.length &&
+    plan.mealMacros.every((row) => Array.isArray(row) && row.length === 3 &&
+      row.every((grams) => Number.isFinite(grams) && grams >= 0)) ? plan.mealMacros : null;
+  const calorieEstimate = mealMacros?.reduce((sum, [protein, carbs, fat]) => sum + 4 * (protein + carbs) + 9 * fat, 0);
   const energy = plan.macros.map(([, grams], i) => grams * (i === 2 ? 9 : 4));
   const total = energy.reduce((sum, value) => sum + value, 0);
   let stop = 0;
@@ -3887,11 +3895,29 @@ function DailyBodybuildingPlan({ plan }) {
       {(plan.groups.find(([label]) => label === group) || plan.groups[0])[1].map((food) => <li key={food}>{food}</li>)}
     </ul></article>
     <h2>Meals and portions</h2>
+    {mealMacros && <p>Estimated daily intake from the meals below · {calorieEstimate.toLocaleString()} kcal</p>}
     <div className="bb-meals">
       {plan.meals.map(([label, foods], i) => <details className="bb-meal" data-meal={i} key={label}>
-        <summary>{label}</summary><ul>{foods.map((food) => <li key={food}>{food}</li>)}</ul>
+        <summary>{label}
+          {mealMacros && <div style={{ marginBlock: 6, display: "flex", gap: 10, flexWrap: "wrap" }}>
+            {mealMacros[i].map((grams, j) => <span key={j} style={{ color: colors[j] }}>
+              {grams} g {plan.macros[j][0].toLowerCase()}
+            </span>)}
+          </div>}
+        </summary>
+        <ul>{foods.map((food) => <li key={food}>{food}</li>)}</ul>
       </details>)}
     </div>
+    {Array.isArray(plan.swapGuide) && plan.swapGuide.length > 0 && <section aria-label="Meal swap guide">
+      <h2>Mix and match</h2>
+      <p>{plan.mealRule}</p>
+      <div className="bb-meals">
+        {plan.swapGuide.map(([label, target, foods], i) => <article className="bb-meal" data-meal={i} key={label}>
+          <h4>{target}</h4><ul>{foods.map((food) => <li key={food}>{food}</li>)}</ul>
+        </article>)}
+      </div>
+      <p>{plan.macroNote}</p>
+    </section>}
     <details className="bb-notes"><summary>How to weigh portions</summary><p>{plan.weights}</p></details>
   </>;
 }
