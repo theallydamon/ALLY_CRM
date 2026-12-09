@@ -9,8 +9,12 @@
   function metrics(raw){if(!raw||typeof raw!=='object'||Array.isArray(raw)||!Number.isFinite(Date.parse(raw.asOf)))throw Error('Results need a valid measurement time.');const out={asOf:new Date(raw.asOf).toISOString()};for(const name of metricNames){const n=raw[name];if(n===undefined||n===null||n===''){out[name]=null;continue;}if(typeof n!=='number'||!Number.isSafeInteger(n)||n<0)throw Error('Results must be nonnegative whole numbers.');out[name]=n;}return out;}
   function create(raw,scripts){
     if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('Choose a reel record.');
-    const skitId=text(raw.skitId,'linked script ID',200),script=scripts.find(s=>s.id===skitId);
-    if(!script)throw Error('The linked script was not found in Content.');
+    const skitId=raw.skitId?text(raw.skitId,'linked script ID',200):null,script=skitId?scripts.find(s=>s.id===skitId):null;
+    if(skitId&&!script)throw Error('The linked script was not found in Content.');
+    const title=script?.title||text(raw.title,'video title',240);
+    const originalPublishedAt=raw.originalPublishedAt?new Date(raw.originalPublishedAt).toISOString():null;
+    const selectionReason=typeof raw.selectionReason==='string'?raw.selectionReason.slice(0,1000):'Oldest-first queue';
+    const publishingJobId=raw.publishingJobId==='trial-'+raw.originalMediaId?raw.publishingJobId:null;
     const originalMediaId=numericId(raw.originalMediaId,'original reel ID');
     const originalUrl=new URL(raw.originalUrl);
     if(originalUrl.protocol!=='https:'||!['www.instagram.com','instagram.com'].includes(originalUrl.hostname)||!/^\/reels?\/[\w-]+\/?$/.test(originalUrl.pathname)||originalUrl.username||originalUrl.password)throw Error('Use the original Instagram reel link.');
@@ -19,18 +23,18 @@
     const video={fileId,name:text(raw.sourceVideo?.name||'Video.mp4','video name',240)};
     for(const key of ['bytes','width','height','fps','durationSeconds','videoBitrate']){const n=raw.sourceVideo?.[key];if(n!==undefined&&n!==null){if(typeof n!=='number'||!Number.isFinite(n)||n<=0)throw Error('Invalid video details.');video[key]=n;}}
     for(const key of ['sha256','md5']){const value=raw.sourceVideo?.[key];if(value){if(!new RegExp('^[a-f0-9]{'+(key==='sha256'?64:32)+'}$').test(value))throw Error('Invalid video checksum.');video[key]=value;}}
-    return {id:'trial-'+originalMediaId,skitId,title:script.title,originalMediaId,originalUrl:originalUrl.href,caption:raw.caption,sourceVideo:video,priorTrial:['no','yes','unknown'].includes(raw.priorTrial)?raw.priorTrial:'unknown',status:'available',plannedAt:null,trialMediaId:null,trialUrl:null,postedAt:null,originalMetrics:raw.originalMetrics?metrics(raw.originalMetrics):null,trialMetrics:null,createdAt:new Date().toISOString()};
+    return {id:'trial-'+originalMediaId,skitId,title,originalPublishedAt,selectionReason,publishingJobId,originalMediaId,originalUrl:originalUrl.href,caption:raw.caption,sourceVideo:video,priorTrial:['no','yes','unknown'].includes(raw.priorTrial)?raw.priorTrial:'unknown',status:'available',plannedAt:null,trialMediaId:null,trialUrl:null,postedAt:null,originalMetrics:raw.originalMetrics?metrics(raw.originalMetrics):null,trialMetrics:null,createdAt:new Date().toISOString()};
   }
   function importLibrary(existing,raw,scripts){
     if(!Array.isArray(raw)||raw.length>100)throw Error('Import a library of up to 100 reels.');
     const next=[...existing];
-    for(const entry of raw){const item=create(entry,scripts),index=next.findIndex(r=>r.originalMediaId===item.originalMediaId||r.skitId===item.skitId);
-      if(index<0)next.push(item);else{const previous=next[index];if(previous.originalMediaId!==item.originalMediaId||previous.skitId!==item.skitId)throw Error('That script or original reel is already linked to another trial record.');
+    for(const entry of raw){const item=create(entry,scripts),index=next.findIndex(r=>r.originalMediaId===item.originalMediaId||(item.skitId&&r.skitId===item.skitId));
+      if(index<0)next.push(item);else{const previous=next[index];if(previous.originalMediaId!==item.originalMediaId||(previous.skitId&&item.skitId&&previous.skitId!==item.skitId))throw Error('That script or original reel is already linked to another trial record.');
         // Reimport may refresh file/caption/baseline, never reset a trial or its schedule.
-        next[index]={...previous,title:item.title,caption:item.caption,sourceVideo:item.sourceVideo,originalMetrics:item.originalMetrics||previous.originalMetrics};}
+        next[index]={...previous,title:item.title,skitId:item.skitId||previous.skitId,originalPublishedAt:item.originalPublishedAt||previous.originalPublishedAt||null,selectionReason:item.selectionReason,publishingJobId:item.publishingJobId||previous.publishingJobId||null,caption:item.caption,sourceVideo:item.sourceVideo,originalMetrics:item.originalMetrics||previous.originalMetrics};}
     }return next;
   }
-  function eligibility(item){if(item.status==='posted'||item.trialMediaId)return 'This skit has already been trialled.';if(item.priorTrial!=='no')return item.priorTrial==='yes'?'This skit was already trialled.':'Confirm that this skit has never been trialled.';if(!item.sourceVideo?.fileId)return 'Add the video file first.';return null;}
+  function eligibility(item){if(item.serverState==='uncertain')return 'The publishing outcome needs review before this video can be scheduled again.';if(item.status==='scheduled'||['creating','uploading','processing','checking','publishing','verifying'].includes(item.serverState))return 'This video is queued for automatic publishing. Cancel its job before changing the plan.';if(item.status==='posted'||item.trialMediaId)return 'This skit has already been trialled.';if(item.priorTrial!=='no')return item.priorTrial==='yes'?'This skit was already trialled.':'Confirm that this skit has never been trialled.';if(!item.sourceVideo?.fileId)return 'Add the video file first.';return null;}
   function plan(item,local,now=Date.now()){
     const blocked=eligibility(item);if(blocked)throw Error(blocked);
     if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local))throw Error('Choose a date and time in South Africa.');
@@ -46,6 +50,8 @@
     return {...item,status:'posted',trialMediaId:mediaId,trialUrl:parsed.href,postedAt:new Date(at).toISOString()};
   }
   function followersPer1000(value){return value?.views>0&&Number.isFinite(value?.follows)?value.follows/value.views*1000:null;}
-  function publishingCheck(item){const blocked=eligibility(item);return {ready:false,reason:blocked||'Automatic publishing is not connected. This date is a plan only.',mode:'MANUAL',automaticSharing:false};}
-  return {create,driveId,metrics,importLibrary,eligibility,plan,localTime,posted,followersPer1000,publishingCheck,metricNames};
+  function publishingCheck(item){const blocked=eligibility(item);return {ready:item.serverState==='scheduled',reason:blocked||'This video is not queued for automatic publishing.',mode:'MANUAL',automaticSharing:false};}
+  function applyServerStatus(items,jobs){return items.map(item=>{const job=jobs.find(j=>j.originalMediaId===item.originalMediaId&&j.sourceSha256===item.sourceVideo?.sha256&&j.id==='trial-'+item.originalMediaId);if(!job)return item;const queued=['scheduled','creating','uploading','processing','checking','publishing','verifying'].includes(job.status);return {...item,publishingJobId:job.id,serverState:job.status,publishError:job.error||null,originalPublishedAt:job.originalPublishedAt||item.originalPublishedAt||null,...(job.originalMetrics?{originalMetrics:metrics(job.originalMetrics)}:{}),...(job.trialMetrics?{trialMetrics:metrics(job.trialMetrics)}:{}),...(queued?{status:'scheduled',plannedAt:job.scheduledAt}:{}),...(job.status==='posted'?{status:'posted',trialMediaId:job.trialMediaId,trialUrl:job.trialUrl,postedAt:job.postedAt}:{}),...(['cancelled','missed','failed','uncertain'].includes(job.status)&&item.status!=='posted'?{status:'available'}:{})};});}
+  function oldestFirst(items){return [...items].sort((a,b)=>(Date.parse(a.originalPublishedAt)||Infinity)-(Date.parse(b.originalPublishedAt)||Infinity));}
+  return {create,driveId,metrics,importLibrary,eligibility,plan,localTime,posted,followersPer1000,publishingCheck,applyServerStatus,oldestFirst,metricNames};
 });
