@@ -48,3 +48,15 @@ Branch off `main`, commit, and open a pull request. Because the app is one very 
 ## Brand Deals workspace
 
 The Deals module includes a commercial database, agreement pipeline, invoice/partial-payment tracking, currency-separated financials, and review-first Gmail/Calendar/self-email workflows. Existing records remain in the same collection. Background workflows require separate Google consent and Worker activation; see [BRAND_DEALS_SETUP.md](BRAND_DEALS_SETUP.md) for the implementation, limitations, setup order and live verification checklist.
+
+## Trial Reels pilot
+
+The personal navigation includes a separate Trial Reels library at `index.html#trial-reels`. Records live under `ally.trialReels.items` in the existing shared workspace. Each record links to its original Content script by permanent ID and keeps a private Drive file reference, caption, original Instagram media ID, planned SAST date/time, trial posting history and dated performance snapshots. Content/registry statuses, scripts, regular publishing cadence, and Sheets sync are unchanged. Private pilot files and performance data must never be committed to this public repository.
+
+Use Add reel for a single entry, or Import library for a JSON array with `skitId`, `originalMediaId`, `originalUrl`, `caption`, `priorTrial` (`no`, `yes`, or `unknown`), and `sourceVideo` (`fileId`, `name`, optional byte size/checksums/dimensions). Optional `originalMetrics` requires `asOf` and nonnegative integer metrics; absent metrics remain unavailable. Reimports update source details and the original baseline while preserving plans and recorded trials. Duplicate script or original-media associations are refused.
+
+Calendar dates are plans, **not queued publishing jobs**. The planner and readiness check cannot call Meta. Publishing is intentionally unavailable until the existing Instagram integration obtains owner-approved `instagram_content_publish` permission and a durable publishing service has been implemented and verified. Meta supports `trial_params.graduation_strategy=MANUAL`; no automated sharing with followers is implemented. Private Drive links are not directly usable as public `video_url` inputs; an authenticated server-to-server resumable upload is required before publishing can be enabled.
+
+Original lifetime metrics are dated snapshots, not an automated polling feed or a matched trial observation window. Record actual trial results separately after posting; follower conversion is unavailable unless both views and followers gained exist. The pilot does not claim automatic metrics refresh, verified API publishing, or scheduled execution. Record posted trial is an owner-entered confirmation, not API verification of ownership or trial mode.
+
+Run `node --test tests/trial-reels.test.cjs tests/task-files.test.cjs`. These check independent trial records, import idempotency, posted-history protection, duplicate prevention, SAST round trips, invalid/past date rejection, honest missing metrics, and URL restrictions.
