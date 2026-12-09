@@ -21,7 +21,7 @@ test('plans precise SAST time and blocks invalid, past or duplicate trials',()=>
  assert.equal(planned.plannedAt,'2026-12-10T16:30:00.000Z');assert.equal(T.localTime(planned.plannedAt),'2026-12-10T18:30');assert.equal(planned.status,'planned');
  for(const local of ['2026-12-09T10:00','2026-02-30T12:00','2026-12-10T25:00','not-a-date'])assert.throws(()=>T.plan(item,local,now));
  for(const changes of [{priorTrial:'unknown'},{priorTrial:'yes'},{status:'posted'},{trialMediaId:'18000000000000001'}])assert.throws(()=>T.plan({...item,...changes},'2026-12-10T18:30',now));
- assert.deepEqual(T.publishingCheck(planned),{ready:false,reason:'Automatic publishing is not connected. This date is a plan only.',mode:'MANUAL',automaticSharing:false});
+ assert.deepEqual(T.publishingCheck(planned),{ready:false,reason:'This video is not queued for automatic publishing.',mode:'MANUAL',automaticSharing:false});
 });
 test('recording a posted trial requires a new unique reel and real posting time',()=>{
  const item=T.create(raw,scripts),url='https://www.instagram.com/reel/NewTrial/';
@@ -41,4 +41,17 @@ test('unknown metrics remain unknown and follower conversion handles zero honest
 test('video and original links cannot target arbitrary hosts or execute content',()=>{
  for(const fileId of ['javascript:alert(1)','https://evil.test/file/d/valid_file_id/view','https://drive.google.com.evil.test/file/d/valid_file_id/view'])assert.throws(()=>T.create({...raw,sourceVideo:{fileId}},scripts));
  for(const originalUrl of ['javascript:alert(1)','https://evil.test/reel/a/','https://instagram.com@evil.test/reel/a/'])assert.throws(()=>T.create({...raw,originalUrl},scripts));
+});
+test('unmatched scripts remain explicit and do not collapse unrelated videos',()=>{
+ const one={...raw,skitId:null,title:'Unmatched original',originalPublishedAt:'2025-08-19T15:36:43Z'};
+ const two={...one,originalMediaId:'18050185757261013',sourceVideo:{fileId:'different_drive_file'}};
+ const list=T.importLibrary([],[two,one],scripts);assert.equal(list.length,2);assert.equal(list[0].skitId,null);
+ assert.equal(T.oldestFirst(list)[0].originalPublishedAt,'2025-08-19T15:36:43.000Z');
+});
+test('server results only update the matching video identity and lock queued trials',()=>{
+ const item=T.create({...raw,sourceVideo:{...raw.sourceVideo,sha256:'a'.repeat(64)}},scripts);
+ const job={id:item.id,originalMediaId:item.originalMediaId,sourceSha256:'a'.repeat(64),status:'scheduled',scheduledAt:'2026-12-10T15:30:00Z'};
+ const updated=T.applyServerStatus([item],[job])[0];assert.equal(updated.status,'scheduled');assert.match(T.eligibility(updated),/queued/);
+ assert.deepEqual(T.applyServerStatus([item],[{...job,sourceSha256:'b'.repeat(64)}]),[item]);
+ const posted=T.applyServerStatus([updated],[{...job,status:'posted',trialMediaId:'18000000000000001',trialUrl:'https://www.instagram.com/reel/example/',postedAt:'2026-12-10T15:30:00Z'}])[0];assert.equal(posted.status,'posted');assert.equal(posted.trialMediaId,'18000000000000001');
 });
