@@ -32,8 +32,8 @@
 <script src="functions/brand-identity.js?v=20261031-practical"></script>
 <script src="functions/brand-content.js?v=20261031-grouped"></script>
 <link rel="stylesheet" href="brand-deals.css?v=20261031-practical" />
-<script src="content-insights.js?v=1"></script>
-<link rel="stylesheet" href="content-insights.css?v=1" />
+<script src="content-insights.js?v=2"></script>
+<link rel="stylesheet" href="content-insights.css?v=2" />
 <!-- Google Identity Services. Provides google.accounts.oauth2 for the Calendar access token.
      Deliberately separate from Firebase Auth: Firebase signs you IN (identity), GIS grants the
      app permission to touch your CALENDAR (authorisation). They are different concerns and
@@ -2424,6 +2424,50 @@ const AUTH_ERRORS = {
 
 const TRIAL_PUBLISHER_ORIGIN = "https://ally-instagram-engagement.theallydamon.chatgpt.site";
 
+function AudienceStudio({ rows, signals, scripts, openScript, trial }) {
+  const A = window.ContentInsights;
+  const [metric, choose] = useState("shares");
+  const [mode, setMode] = useState("rate");
+  const [topic, select] = useState("");
+  const [expanded, expand] = useState(false);
+  const labels = {views:"Views",shares:"Shares",comments:"Comments",likes:"Likes",follows:"Follows",saved:"Saves"};
+  const perView = metric !== "views" && mode === "rate";
+  const value = r => perView ? A.rate(r[metric],r.views) : r[metric];
+  const fmt = n => Number.isFinite(n) ? n.toLocaleString("en-ZA",{maximumFractionDigits:1}) : "—";
+  const median = a => { const v=a.slice().sort((a,b)=>a-b), i=Math.floor(v.length/2); return v.length ? (v[i]+v[(v.length-1)>>1])/2 : null; };
+  const unique = new Map();
+  rows.forEach(r=>{const prior=unique.get(r.id); if(!prior || !(A.asDay(prior.captured)>A.asDay(r.captured))) unique.set(r.id,r);});
+  const posts=Array.from(unique.values());
+  const groups=new Map(), seen=new Set();
+  posts.slice().sort((a,b)=>A.asDay(a.published)-A.asDay(b.published)).forEach(r=>{
+    if(!r.topic || !r.skitId || r.isRepost || seen.has(r.skitId) || !Number.isFinite(value(r))) return;
+    seen.add(r.skitId);
+    if(!groups.has(r.topic)) groups.set(r.topic,[]);
+    groups.get(r.topic).push(value(r));
+  });
+  const topics=Array.from(groups,([name,values])=>({name,count:values.length,score:median(values)})).sort((a,b)=>b.score-a.score);
+  const selected=topics.some(t=>t.name===topic)?topic:"";
+  const subset=posts.filter(r=>!selected || r.topic===selected);
+  const ranked=subset.filter(r=>Number.isFinite(value(r))).sort((a,b)=>value(b)-value(a));
+  const measured=subset.filter(r=>Number.isFinite(r.follows));
+  const unit=labels[metric]+(perView?" per 1,000 views":"");
+  const brief=ranked.map(r=>({r,s:(signals.get(r.skitId)||[]).find(s=>s["Post ID"]===r.id)})).filter(x=>x.s).slice(0,3);
+  const peer = r => ranked.filter(p=>p.skitId && p.skitId!==r.skitId && !p.isRepost && p.topic && p.topic===r.topic && Number.isFinite(p.age) && Number.isFinite(r.age) && Math.abs(p.age-r.age)<=2 && value(p)<value(r)).pop();
+  const months=new Map();
+  ranked.forEach(r=>{const d=A.asDay(r.published);if(!Number.isFinite(d))return;const month=new Date(d).toISOString().slice(0,7);if(!months.has(month))months.set(month,[]);months.get(month).push(value(r));});
+  const bands=[0,10000,20000,50000,100000], bandLabels=["Under 10k","10–20k","20–50k","50–100k","100k+"];
+  const views=subset.map(r=>r.views).filter(Number.isFinite);
+  return <section className="studio">
+    <div className="st-hero"><h2>What moves your audience?</h2><div className="st-metrics">{Object.entries(labels).map(([key,label])=><button key={key} aria-pressed={metric===key} onClick={()=>{choose(key);expand(false)}}>{label}</button>)}</div>
+    {metric!=="views" && <div className="st-mode">{[["rate","Per 1,000 views"],["total","Total per reel"]].map(([key,label])=><button key={key} aria-pressed={mode===key} onClick={()=>setMode(key)}>{label}</button>)}</div>}</div>
+    <div className="st-kpis">{[[fmt(median(views)),"Median views"],[measured.length?fmt(measured.reduce((n,r)=>n+r.follows,0)):"—","Attributed follows · "+measured.length+"/"+subset.length+" measured"],[fmt(ranked.length),"Reels with "+labels[metric].toLowerCase()+" data"]].map(([n,l])=><div key={l}><strong>{n}</strong><span>{l}</span></div>)}</div>
+    <div className="st-panel"><h2>What to write next</h2><div className="st-briefs">{brief.length?brief.map(({r,s})=><article key={r.id}><small>Writing test · {fmt(value(r))} {unit.toLowerCase()}</small><h3>{r.title}</h3><p>{s["Writing takeaway"]}</p>{peer(r)&&<p className="st-peer">Compare with <a href={peer(r).url} target="_blank" rel="noreferrer">{peer(r).title}</a> · {fmt(value(peer(r)))} {unit.toLowerCase()} at a similar capture age.</p>}<details><summary>Audience evidence</summary><p>{s["Script beat"]}</p><p>{s["Audience signal"]}</p><p>{s.Limitations}</p></details>{scripts.has(r.skitId)&&<button onClick={()=>openScript(r.skitId)}>Read script</button>}</article>):<p>No audience notes matched to a measured reel in this selection.</p>}</div></div>
+    <div className="st-grid"><div className="st-panel"><h2>Performance by topic</h2><p>Median {unit.toLowerCase()} per linked skit · select a topic to explore</p>{selected&&<button onClick={()=>select("")}>Clear {selected}</button>}
+    {topics.map(t=><button className="st-bar" aria-pressed={selected===t.name} key={t.name} onClick={()=>{select(selected===t.name?"":t.name);expand(false)}}><span>{t.name}<small>{t.count} skits</small></span><b>{fmt(t.score)}</b><progress max={topics[0].score||1} value={t.score}/></button>)}{!topics.length&&<p>No linked topics with this metric yet.</p>}</div>
+    <div className="st-panel"><h2>{selected||"All topics"} · leading reels</h2><p>Ranked by {unit.toLowerCase()}</p>{ranked.slice(0,expanded?undefined:5).map((r,i)=><div className="st-row" key={r.id}><small>{i+1}</small><div>{A.shortcode(r.url)?<a href={r.url} target="_blank" rel="noreferrer">{r.title}</a>:r.title}{scripts.has(r.skitId)&&<button onClick={()=>openScript(r.skitId)}>Script</button>}</div><b>{fmt(value(r))}</b></div>)}{ranked.length>5&&<button onClick={()=>expand(!expanded)}>{expanded?"Show top five":"View all "+ranked.length+" reels"}</button>}{!ranked.length&&<p>No measurements yet.</p>}</div></div>
+    <div className="st-grid"><div className="st-panel"><h2>Monthly trend</h2><p>Median {unit.toLowerCase()} by posting month</p>{Array.from(months).sort(([a],[b])=>a.localeCompare(b)).slice(-6).map(([m,a])=><div className="st-line" key={m}><span>{m}</span><progress value={median(a)} max={Math.max(1,...Array.from(months.values(),median))}/><b>{fmt(median(a))}</b></div>)}{!months.size&&<p>No dated measurements yet.</p>}</div><div className="st-panel"><h2>View distribution</h2><p>{views.length} reels with measured views</p>{bands.map((min,i)=>{const n=views.filter(v=>v>=min&&v<(bands[i+1]||Infinity)).length;return <div className="st-line" key={min}><span>{bandLabels[i]}</span><progress value={n} max={views.length||1}/><b>{n}</b></div>})}</div></div>
+  </section>;
+}
 function ContentInsightsModule({ data, q, registry, navigateToTask, go }) {
   const A = window.ContentInsights;
   const [view, setView] = useState("Regular");
@@ -2537,41 +2581,21 @@ function ContentInsightsModule({ data, q, registry, navigateToTask, go }) {
         {error && <div className="ci-controls" role="alert"><span>{error}</span><button onClick={() => setReload(value => value + 1)}>Retry</button></div>}
         {!sheet && !error && <p role="status">Loading Instagram metrics…</p>}
         {sheet && <>
-          <div className="ci-totals">
-            <div className="ci-panel"><strong>{number(posts.length)}</strong>Reels logged</div>
-            <div className="ci-panel"><strong>{number(posts.filter(post => post.skitId).length)}</strong>Linked to a script</div>
-            <div className="ci-panel"><strong>{posts.length ? day(Math.max(...posts.map(post => A.asDay(post.captured)).filter(Number.isFinite))) : "—"}</strong>Latest capture</div>
-          </div>
           <div className="ci-controls">
             <label>Capture age <select value={ageFilter} onChange={e => { setAgeFilter(e.target.value); setTopicFilter(""); }}>
               <option value="all">All snapshot ages</option><option value="first">Days 0–1</option><option value="week">Days 2–7</option>
               <option value="second">Days 8–14</option><option value="older">Day 15 and later</option>
             </select></label>
-            <label>Metric <select value={action} onChange={e => setAction(e.target.value)}>
-              <option value="shares">Shares / 1,000 views</option><option value="saved">Saves / 1,000 views</option><option value="follows">Followers / 1,000 views</option>
-            </select></label>
+            
             <button onClick={() => setReload(value => value + 1)}>Refresh</button>
           </div>
-          <div className="ci-panel ci-stack">
-            <h2>{rateLabel} by topic</h2>
-            <p className="ci-muted">Median per skit. Topics come from linked titles. Reposts marked in the sheet are excluded.{ageFilter === "all" && " Snapshot ages vary."}</p>
-            {topics.length ? <ul className="ci-bars">{topics.map(({ label: topic, median, count }) =>
-              <li key={topic}><button aria-pressed={topicFilter === topic} onClick={() => setTopicFilter(topicFilter === topic ? "" : topic)}>{topic}</button>
-                <progress aria-label={topic + ": " + number(median)} max={Math.max(1, topics[0].median)} value={median} />
-                <span>{number(median)} · {count} {count === 1 ? "skit" : "skits"}</span></li>
-            )}</ul> : <p className="ci-muted">{action === "follows" ? "No per-reel follower counts available in this selection." : "No tagged, script-linked skits with measured results in this selection."}</p>}
-          </div>
-          {months.length > 1 && <div className="ci-panel ci-stack">
-            <h2>{rateLabel} by posting month</h2>
-            <p className="ci-muted">Median across linked skits in the current selection.</p>
-            <ul className="ci-bars">{months.map(({ label, median, count }) => <li key={label}>
-              <span>{label}</span><progress aria-label={label + ": " + number(median)} max={Math.max(1, ...months.map(month => month.median))} value={median} />
-              <span>{number(median)} · {count} {count === 1 ? "skit" : "skits"}</span>
-            </li>)}</ul>
-          </div>}
+          <AudienceStudio rows={aged} signals={signalsBySkit} scripts={scripts} openScript={openScript}/>
           <div className="ci-panel ci-stack">
             <div className="ci-heading"><h2>Reels ({filtered.length})</h2><div className="ci-controls">
               <label>Topic <select value={topicFilter} onChange={e => setTopicFilter(e.target.value)}><option value="">All topics</option>{topicOptions.map(topic => <option key={topic}>{topic}</option>)}</select></label>
+              <label>Metric <select value={action} onChange={e => setAction(e.target.value)}>
+              <option value="shares">Shares / 1,000 views</option><option value="saved">Saves / 1,000 views</option><option value="follows">Followers / 1,000 views</option>
+            </select></label>
               <label>Sort <select value={sort} onChange={e => setSort(e.target.value)}><option value="recent">Newest</option><option value="views">Most viewed</option><option value="rate">Highest rate</option></select></label>
             </div></div>
             {signalError && <p className="ci-muted">Writing signals could not load.</p>}
@@ -2588,6 +2612,7 @@ function ContentInsightsModule({ data, q, registry, navigateToTask, go }) {
         </>}
       </>}
     </> : <>
+      <AudienceStudio rows={comparisons.filter(r=>r.trial).map(r=>({...r.trial,id:A.shortcode(r.trialUrl)||r.id,title:r.title,topic:A.topicFor(r.title),skitId:r.skitId,url:r.trialUrl,captured:r.trial.asOf,published:r.postedAt}))} signals={signalsBySkit} scripts={scripts} openScript={openScript}/>
       <div className="ci-heading"><h2>Trial and original</h2><button onClick={() => go("trialReels")}>Open Trial Reels queue</button></div>
       {comparisons.length ? <div className="ci-trials">{comparisons.map(row => <article className="ci-panel ci-stack" key={row.id}>
         <h3>{row.title}</h3>

@@ -53,7 +53,7 @@
       id: row["Post ID"], skitId: row["Skit ID"] || "", title: row["Skit title / identifying clue"] || "",
       match: row["Match status"] || "", url: row["Instagram reel URL"], published: row.Published,
       captured: row.Captured, age: age(row.Published, row.Captured), isRepost: /^(?:yes|repost)\b/i.test(row.Repost || ""),
-      views: metric(row.Views), shares: metric(row.Shares), saved: metric(row.Saves),
+      likes: metric(row.Likes), comments: metric(row.Comments), views: metric(row.Views), shares: metric(row.Shares), saved: metric(row.Saves),
       reach: metric(row["Accounts reached (Meta API)"]), follows: metric(row.Follows),
     }));
   }
@@ -90,7 +90,7 @@
       const useSheet = fromSheet?.views != null && (!original || asDay(fromSheet.captured) > asDay(original.asOf));
       return {
         id: item.id, skitId: item.skitId || fromSheet?.skitId, title: item.title, originalUrl: item.originalUrl,
-        trialUrl: item.trialUrl, trial: item.trialMetrics, trialAge, comparable,
+        postedAt: item.postedAt, trialUrl: item.trialUrl, trial: item.trialMetrics, trialAge, comparable,
         original: comparable || !useSheet ? original : { ...fromSheet, asOf: fromSheet.captured },
         originalAge: comparable || !useSheet ? originalAge : fromSheet.age,
       };
