@@ -32,7 +32,8 @@
 <script src="functions/brand-identity.js?v=20261031-practical"></script>
 <script src="functions/brand-content.js?v=20261031-grouped"></script>
 <link rel="stylesheet" href="brand-deals.css?v=20261031-practical" />
-<link rel="stylesheet" href="bodybuilding.css?v=3" />
+<script src="content-insights.js?v=1"></script>
+<link rel="stylesheet" href="content-insights.css?v=1" />
 <!-- Google Identity Services. Provides google.accounts.oauth2 for the Calendar access token.
      Deliberately separate from Firebase Auth: Firebase signs you IN (identity), GIS grants the
      app permission to touch your CALENDAR (authorisation). They are different concerns and
@@ -43,6 +44,10 @@
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <style>
 html,body,#root{height:100%;margin:0;background:#0B0B0D;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;}
+#root { --crm-scale: 1; }
+@supports (zoom: 1.1) { #root { --crm-scale: 1.1; zoom: var(--crm-scale); } }
+#root { --crm-height: calc(100vh / var(--crm-scale)); }
+@supports (height: 100dvh) { #root { --crm-height: calc(100dvh / var(--crm-scale)); } }
 /* dashboard task navigation: brief flash on whatever element scrollAndHighlight() scrolls to,
    so a click on a Priorities/Mama dashboard task chip reads clearly as "here it is" once the
    page lands on the source item. Pure CSS animation on a transient class toggled from JS —
@@ -407,7 +412,7 @@ const MODULES = {
   content:   { icon: "content",   label: "CONTENT",    accent: C.accent, bg: C.accentBg },
   brandContent: { icon: "deals", label: "BRAND DEALS", accent: C.accent, bg: C.accentBg },
   musicContent: { icon: "music", label: "MUSIC CONTENT", accent: C.accent, bg: C.accentBg },
-  bodybuilding: { icon: "bodybuilding", label: "BODYBUILDING", accent: C.accent, bg: C.accentBg },
+  insights: { icon: "insights", label: "CONTENT INSIGHTS", accent: C.accent, bg: C.accentBg },
   lifeAdmin: { icon: "lifeAdmin", label: "LIFE ADMIN", accent: C.accent, bg: C.accentBg },
   /* not in the bottom strip; reached from cards/chains but still need identity when rendered */
   unlocks:   { icon: "unlocks",   label: "Unlocks",    accent: C.accent, bg: C.accentBg },
@@ -460,7 +465,7 @@ const VIEW_PROFILES = {
   personal: {
     id: "personal",
     label: "Personal",
-    tabs: ["overview", "content", "trialReels", "brandContent"],
+    tabs: ["overview", "content", "trialReels", "insights", "brandContent"],
     homePillar: null,
     homeSubs: false,
     homePillars: ["content", "brandContent"],
@@ -487,7 +492,7 @@ const NAV_ICONS = {
   mama: Ico(<><rect x="2.5" y="7" width="19" height="13" rx="2"/><path d="M8.5 7V5.5a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2V7"/><path d="M2.5 12.5h19"/><path d="M10.5 12.5v2h3v-2"/></>),
   music: Ico(<><circle cx="6.5" cy="18" r="3"/><circle cx="18" cy="15.5" r="3"/><path d="M9.5 18V6.5l11.5-2.5v11.5"/></>),
   content: Ico(<><rect x="2.5" y="5" width="14" height="14" rx="2"/><path d="M16.5 10.5l5-3v9l-5-3z"/></>),
-  bodybuilding: Ico(<><path d="M7 12h10M5 8v8m14-8v8M3 10v4m18-4v4M7 6v12m10-12v12"/></>),
+  insights: Ico(<><path d="M4 4v16h16M8 16v-4m5 4V8m5 8v-6"/></>),
   lifeAdmin: Ico(<><rect x="4" y="3.5" width="16" height="17" rx="2"/><path d="M8.5 9h7"/><path d="M8.5 13h7"/><path d="M8.5 17h4"/></>),
   unlocks: Ico(<><rect x="4" y="10.5" width="16" height="10" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 7.4-2"/></>),
   deals: Ico(<><path d="M3 12.5l4-4 3.5 3.5a2 2 0 0 0 2.8 0L17 8.5l4 4"/><path d="M3 12.5V19a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6.5"/></>),
@@ -1880,7 +1885,7 @@ function useSkitRegistry(crmUser, ally, enabled = true) {
     return () => clearTimeout(id);
   }, [enabled, ally, tokenValid, syncItems]);
 
-  return { state: enabled && tokenValid ? (state === "off" ? "connecting" : state) : "off", error: enabled ? error : "", connect, active: enabled && tokenValid, ready: enabled && ready };
+  return { state: enabled && tokenValid ? (state === "off" ? "connecting" : state) : "off", error: enabled ? error : "", connect, sheetFetch, active: enabled && tokenValid, ready: enabled && ready };
 }
 
 /* ================= DAY GRID =================
@@ -2417,6 +2422,192 @@ const AUTH_ERRORS = {
   "auth/internal-error": "Google returned an internal error. Usually transient — try again.",
 };
 
+const TRIAL_PUBLISHER_ORIGIN = "https://ally-instagram-engagement.theallydamon.chatgpt.site";
+
+function ContentInsightsModule({ data, q, registry, navigateToTask, go }) {
+  const A = window.ContentInsights;
+  const [view, setView] = useState("Regular");
+  const [ageFilter, setAgeFilter] = useState("all");
+  const [action, setAction] = useState("shares");
+  const [topicFilter, setTopicFilter] = useState("");
+  const [sort, setSort] = useState("recent");
+  const [reload, setReload] = useState(0);
+  const [sheet, setSheet] = useState(null);
+  const [error, setError] = useState("");
+  const [signalError, setSignalError] = useState(false);
+  const [jobs, setJobs] = useState(null);
+  const frame = useRef(null), popup = useRef(null);
+
+  useEffect(() => {
+    const receive = ({ origin, source, data: payload }) => {
+      if (origin !== TRIAL_PUBLISHER_ORIGIN || (source !== frame.current?.contentWindow && source !== popup.current)) return;
+      if (payload?.type === "ally-trial-status" && payload.data?.account === "theallydamon" && Array.isArray(payload.data.jobs)) {
+        setJobs(payload.data.jobs);
+      }
+    };
+    window.addEventListener("message", receive);
+    return () => window.removeEventListener("message", receive);
+  }, []);
+
+  useEffect(() => {
+    if (!registry.active) { setSheet(null); setError(""); return; }
+    const controller = new AbortController();
+    setError("");
+    setSignalError(false);
+    const read = async (range, parse) => {
+      const result = await registry.sheetFetch("values/" + encodeURIComponent(range) + "?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING", { signal: controller.signal });
+      return parse(result.values);
+    };
+    Promise.allSettled([
+      read("'Skit Metrics'!A:S", A.readMetrics),
+      read("'Writing Signals'!A:P", A.readSignals),
+    ]).then(([posts, signals]) => {
+      if (controller.signal.aborted) return;
+      if (posts.status === "rejected") setError(posts.reason?.message || "Could not read reel metrics.");
+      else setSheet({ posts: posts.value, signals: signals.status === "fulfilled" ? signals.value : [] });
+      setSignalError(signals.status === "rejected");
+    });
+    return () => controller.abort();
+  }, [registry.active, registry.sheetFetch, reload]);
+
+  const scripts = new Map((data.content?.items || []).map(script => [script.id, script]));
+  const items = data.trialReels?.items || [];
+  const trialIds = A.trialCodes(items, jobs || []);
+  const signalsBySkit = new Map();
+  for (const signal of sheet?.signals || []) {
+    const id = signal["Skit ID"];
+    if (!signalsBySkit.has(id)) signalsBySkit.set(id, []);
+    signalsBySkit.get(id).push(signal);
+  }
+  const posts = (sheet?.posts || []).filter(post => !trialIds.has(post.id)).map(post => {
+    const script = scripts.get(post.skitId);
+    return { ...post, script, title: script?.title || post.title || "Instagram reel", topic: post.skitId ? A.topicFor(script?.title || post.title) : "" };
+  });
+  const query = q.trim().toLowerCase();
+  const matches = row => !query || row.title?.toLowerCase().includes(query);
+  const ages = { first: [0, 1], week: [2, 7], second: [8, 14], older: [15, Infinity] };
+  const aged = posts.filter(row => matches(row) && (ageFilter === "all" || (row.age !== null &&
+    row.age >= ages[ageFilter][0] && row.age <= ages[ageFilter][1])));
+  const topics = A.groupedRates(aged, action, row => row.topic).sort((a, b) => b.median - a.median || a.label.localeCompare(b.label));
+  const topicOptions = [...new Set(aged.map(row => row.topic).filter(Boolean))].sort();
+  const filtered = aged.filter(row => !topicFilter || row.topic === topicFilter);
+  const months = A.groupedRates(filtered, action, row => Number.isFinite(A.asDay(row.published)) ? new Date(A.asDay(row.published)).toISOString().slice(0, 7) : "").sort((a, b) => a.label.localeCompare(b.label)).slice(-6);
+  const score = row => A.rate(row[action], row.views);
+  const recent = (a, b) => (A.asDay(b.published) || 0) - (A.asDay(a.published) || 0);
+  const ranked = filtered.slice().sort((a, b) => {
+    if (sort === "views") return (b.views ?? -1) - (a.views ?? -1) || recent(a,b);
+    if (sort === "rate") return (score(b) ?? -1) - (score(a) ?? -1) || recent(a,b);
+    return recent(a,b);
+  });
+  const comparisons = A.trialComparisons(items, jobs || [], posts).filter(matches);
+  const number = n => n == null ? "—" : new Intl.NumberFormat("en-ZA", { maximumFractionDigits: 1 }).format(n);
+  const day = value => Number.isFinite(A.asDay(value)) ? new Date(A.asDay(value)).toISOString().slice(0, 10) : "—";
+  const rateLabel = { shares: "Shares", saved: "Saves", follows: "Followers gained" }[action] + " per 1,000 views";
+  const openScript = id => navigateToTask({ id, navTab: "content", navSub: "content", navOpenId: id });
+  const reelLink = (url, label) => A.shortcode(url) ? <a href={url} target="_blank" rel="noopener noreferrer">{label}</a> : null;
+  const rowLinks = (id, url) => <div className="ci-links">
+    {reelLink(url, "Open reel")}
+    {scripts.has(id) && <button onClick={() => openScript(id)}>Open script</button>}
+  </div>;
+  const notes = id => signalsBySkit.has(id) && <details><summary>Writing signals ({signalsBySkit.get(id).length})</summary>
+    {signalsBySkit.get(id).map((signal, index) => <div className="ci-signal" key={signal["Post ID"] + index}>
+      <p><strong>Script beat</strong> {signal["Script beat"]}</p>
+      <p><strong>Audience response</strong> {signal["Audience signal"]}</p>
+      <p><strong>Writing takeaway</strong> {signal["Writing takeaway"]}</p>
+      {signal.Limitations && <p className="ci-muted">{signal.Limitations}</p>}
+    </div>)}
+  </details>;
+
+  return <section className="ci" aria-label="Content Insights">
+    <div className="ci-heading">
+      <h1 className="page-h1">Content Insights</h1>
+      <div className="ci-controls" aria-label="Instagram reel type">
+        {["Regular", "Trial"].map(option => <button key={option} aria-pressed={view === option} onClick={() => setView(option)}>{option}</button>)}
+      </div>
+    </div>
+    <iframe hidden ref={frame} title="Private Trial Reel analytics" src={TRIAL_PUBLISHER_ORIGIN + "/trials/bridge"} />
+    {!jobs && <div className="ci-controls ci-muted">
+      <span>Showing Trial Reel matches saved in the CRM.</span>
+      <button onClick={() => { popup.current = window.open(TRIAL_PUBLISHER_ORIGIN + "/trials", "ally-insights-trials", "width=760,height=700"); }}>Connect live trial results</button>
+    </div>}
+    {view === "Regular" ? <>
+      {!registry.active ? <div className="ci-panel ci-stack"><p>Connect Google Sheets to see Instagram metrics and writing signals.</p>
+        <div><button disabled={!registry.ready} onClick={() => registry.connect(false)}>Connect Google Sheets</button></div>
+      </div> : <>
+        {error && <div className="ci-controls" role="alert"><span>{error}</span><button onClick={() => setReload(value => value + 1)}>Retry</button></div>}
+        {!sheet && !error && <p role="status">Loading Instagram metrics…</p>}
+        {sheet && <>
+          <div className="ci-totals">
+            <div className="ci-panel"><strong>{number(posts.length)}</strong>Reels logged</div>
+            <div className="ci-panel"><strong>{number(posts.filter(post => post.skitId).length)}</strong>Linked to a script</div>
+            <div className="ci-panel"><strong>{posts.length ? day(Math.max(...posts.map(post => A.asDay(post.captured)).filter(Number.isFinite))) : "—"}</strong>Latest capture</div>
+          </div>
+          <div className="ci-controls">
+            <label>Capture age <select value={ageFilter} onChange={e => { setAgeFilter(e.target.value); setTopicFilter(""); }}>
+              <option value="all">All snapshot ages</option><option value="first">Days 0–1</option><option value="week">Days 2–7</option>
+              <option value="second">Days 8–14</option><option value="older">Day 15 and later</option>
+            </select></label>
+            <label>Metric <select value={action} onChange={e => setAction(e.target.value)}>
+              <option value="shares">Shares / 1,000 views</option><option value="saved">Saves / 1,000 views</option><option value="follows">Followers / 1,000 views</option>
+            </select></label>
+            <button onClick={() => setReload(value => value + 1)}>Refresh</button>
+          </div>
+          <div className="ci-panel ci-stack">
+            <h2>{rateLabel} by topic</h2>
+            <p className="ci-muted">Median per skit. Topics come from linked titles. Reposts marked in the sheet are excluded.{ageFilter === "all" && " Snapshot ages vary."}</p>
+            {topics.length ? <ul className="ci-bars">{topics.map(({ label: topic, median, count }) =>
+              <li key={topic}><button aria-pressed={topicFilter === topic} onClick={() => setTopicFilter(topicFilter === topic ? "" : topic)}>{topic}</button>
+                <progress aria-label={topic + ": " + number(median)} max={Math.max(1, topics[0].median)} value={median} />
+                <span>{number(median)} · {count} {count === 1 ? "skit" : "skits"}</span></li>
+            )}</ul> : <p className="ci-muted">{action === "follows" ? "No per-reel follower counts available in this selection." : "No tagged, script-linked skits with measured results in this selection."}</p>}
+          </div>
+          {months.length > 1 && <div className="ci-panel ci-stack">
+            <h2>{rateLabel} by posting month</h2>
+            <p className="ci-muted">Median across linked skits in the current selection.</p>
+            <ul className="ci-bars">{months.map(({ label, median, count }) => <li key={label}>
+              <span>{label}</span><progress aria-label={label + ": " + number(median)} max={Math.max(1, ...months.map(month => month.median))} value={median} />
+              <span>{number(median)} · {count} {count === 1 ? "skit" : "skits"}</span>
+            </li>)}</ul>
+          </div>}
+          <div className="ci-panel ci-stack">
+            <div className="ci-heading"><h2>Reels ({filtered.length})</h2><div className="ci-controls">
+              <label>Topic <select value={topicFilter} onChange={e => setTopicFilter(e.target.value)}><option value="">All topics</option>{topicOptions.map(topic => <option key={topic}>{topic}</option>)}</select></label>
+              <label>Sort <select value={sort} onChange={e => setSort(e.target.value)}><option value="recent">Newest</option><option value="views">Most viewed</option><option value="rate">Highest rate</option></select></label>
+            </div></div>
+            {signalError && <p className="ci-muted">Writing signals could not load.</p>}
+            {ranked.length ? <div className="ci-table-scroll"><table><thead><tr>
+              <th scope="col">Reel</th><th scope="col">Posted</th><th scope="col">Captured</th><th scope="col">Age</th>
+              <th scope="col">Views</th><th scope="col">Shares</th><th scope="col">Saves</th><th scope="col">{rateLabel}</th>
+            </tr></thead><tbody>{ranked.map(row => <tr key={row.id}>
+              <td><strong>{row.title}</strong><p className="ci-muted">{[row.topic, row.isRepost && "Repost", !row.skitId && "Script unlinked"].filter(Boolean).join(" · ")}</p>
+                {rowLinks(row.skitId, row.url)}{notes(row.skitId)}</td>
+              <td>{day(row.published)}</td><td>{day(row.captured)}</td><td>{row.age == null ? "—" : row.age + "d"}</td>
+              <td>{number(row.views)}</td><td>{number(row.shares)}</td><td>{number(row.saved)}</td><td>{number(score(row))}</td>
+            </tr>)}</tbody></table></div> : <p className="ci-muted">No reels in this selection.</p>}
+          </div>
+        </>}
+      </>}
+    </> : <>
+      <div className="ci-heading"><h2>Trial and original</h2><button onClick={() => go("trialReels")}>Open Trial Reels queue</button></div>
+      {comparisons.length ? <div className="ci-trials">{comparisons.map(row => <article className="ci-panel ci-stack" key={row.id}>
+        <h3>{row.title}</h3>
+        {rowLinks(row.skitId, row.trialUrl)}{notes(row.skitId)}
+        <p className="ci-muted">{row.comparable ? "Captured at the same post age (calendar days in SA)." : "Dated snapshots. A same-age comparison is unavailable."}</p>
+        <div className="ci-table-scroll"><table><thead><tr><th scope="col">Metric</th><th scope="col">{reelLink(row.originalUrl, "Original") || "Original"}</th><th scope="col">Trial</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Captured</th><td>{day(row.original?.asOf)}</td><td>{day(row.trial?.asOf)}</td></tr>
+            <tr><th scope="row">Age (days)</th><td>{number(row.originalAge)}</td><td>{number(row.trialAge)}</td></tr>
+            {[["Views", "views"], ["Shares", "shares"], ["Saves", "saved"], ["Followers gained", "follows"]].map(([label, key]) =>
+              <tr key={key}><th scope="row">{label}</th><td>{number(row.original?.[key])}</td><td>{number(row.trial?.[key])}</td></tr>)}
+            {[["Shares / 1,000 views", "shares"], ["Followers / 1,000 views", "follows"]].map(([label, key]) =>
+              <tr key={key}><th scope="row">{label}</th><td>{number(A.rate(row.original?.[key], row.original?.views))}</td>
+                <td>{number(A.rate(row.trial?.[key], row.trial?.views))}</td></tr>)}
+          </tbody></table></div>
+      </article>)}</div> : <p className="ci-muted">No posted Trial Reels in this selection.</p>}
+    </>}
+  </section>;
+}
+
 function TrialReelsModule({ data, setData, q = "", navigateToTask }) {
   const T = window.TrialReels;
   const items = data.trialReels?.items || [];
@@ -2427,7 +2618,7 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask }) {
   const [month, setMonth] = useState(() => T.localTime(new Date().toISOString()).slice(0,7));
   const importRef = useRef(null), publisherFrame = useRef(null), publisherPopup = useRef(null);
   const [publisher, setPublisher] = useState({connected:false,granted:false});
-  const publisherOrigin = 'https://ally-instagram-engagement.theallydamon.chatgpt.site';
+  const publisherOrigin = TRIAL_PUBLISHER_ORIGIN;
   useEffect(()=>{const receive=e=>{if(e.origin!==publisherOrigin||(e.source!==publisherFrame.current?.contentWindow&&e.source!==publisherPopup.current))return;
     if(e.data?.type==='ally-trial-error'){setError(e.data.error||'Publishing operation failed.');return;}
     const value=e.data?.data;if(e.data?.type!=='ally-trial-status'||value?.account!=='theallydamon'||!Array.isArray(value.jobs))return;
@@ -2471,7 +2662,7 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask }) {
 function AllyCRM() {
   const [ally, setAlly] = useState(null);
   const [mama, setMama] = useState(null);
-  const [tab, setTab] = useState(() => window.location.hash === "#trial-reels" ? "trialReels" : window.location.hash === "#brand-deals" ? "brandContent" : "overview");
+  const [tab, setTab] = useState(() => ({ "#trial-reels": "trialReels", "#brand-deals": "brandContent", "#content-insights": "insights" })[window.location.hash] || "overview");
   const [history, setHistory] = useState([]);
   const [q, setQ] = useState("");
   const [saveState, setSaveState] = useState("idle");
@@ -2530,9 +2721,7 @@ function AllyCRM() {
      empty. */
   const profileId = profileForEmail(user && user.email);
   const profile = VIEW_PROFILES[profileId] || VIEW_PROFILES.personal;
-  const planRef = React.useMemo(() => user && fbDb && profileId === "personal"
-    ? fbDb.collection("users").doc(user.uid) : null, [user?.uid, profileId]);
-  const visibleTabs = planRef ? [...profile.tabs, "bodybuilding"] : profile.tabs;
+  const visibleTabs = profile.tabs;
   const modeLabel = profile.id === "work" ? "WORK MODE" : "PERSONAL MODE";
   useEffect(() => { document.title = modeLabel; }, [modeLabel]);
 
@@ -2560,7 +2749,7 @@ function AllyCRM() {
      so ordinary navigation into an off-strip tab (deals, unlocks, apartment) is not clobbered. */
   useEffect(() => {
     if (!visibleTabs.includes(tab)) setTab("overview");
-  }, [profileId, planRef]);
+  }, [profileId]);
 
   /* ---------- the calendar write layer ----------
      THE ONLY PLACE IN THIS APP THAT WRITES TO GOOGLE CALENDAR: create, move, resize, remove. Keep it
@@ -3525,18 +3714,18 @@ if (mChanged) setMama((prev) => ({ ...prev, tasks: adminTasks, creators }));
   };
 
   if (!ally || !mama) {
-    return <div style={{ background: C.canvas, minHeight: "100vh" }} className="flex items-center justify-center"><div style={{ color: MUT, fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" }}>Opening ALLY CRM…</div></div>;
+    return <div style={{ background: C.canvas, minHeight: "var(--crm-height)" }} className="flex items-center justify-center"><div style={{ color: MUT, fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" }}>Opening ALLY CRM…</div></div>;
   }
 
   /* auth gate: if cloud sync is available (fbAuth loaded), don't render the app — or any locally
      cached data — until we actually know the sign-in state. Signed out (or still checking) shows a
      dedicated screen instead of ever flashing whatever's sitting in this browser's localStorage. */
   if (fbAuth && !authReady) {
-    return <div style={{ background: C.canvas, minHeight: "100vh" }} className="flex items-center justify-center"><div style={{ color: MUT, fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" }}>Checking sign-in…</div></div>;
+    return <div style={{ background: C.canvas, minHeight: "var(--crm-height)" }} className="flex items-center justify-center"><div style={{ color: MUT, fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" }}>Checking sign-in…</div></div>;
   }
   if (fbAuth && authReady && !user) {
     return (
-      <div style={{ background: C.canvas, minHeight: "100vh" }} className="flex items-center justify-center">
+      <div style={{ background: C.canvas, minHeight: "var(--crm-height)" }} className="flex items-center justify-center">
         <div className="flex flex-col items-center" style={{ ...card, borderRadius: 20, padding: "40px 36px", width: 340, textAlign: "center" }}>
           <div style={{ width: 148, height: 148, borderRadius: 28, overflow: "hidden", marginBottom: 20 }}><img src={AVATAR_IMG} alt="Ally Damon" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} /></div>
           <div style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontWeight: 800, fontStyle: "italic", fontSize: 26, letterSpacing: "0.04em", color: "#E6090F", textTransform: "uppercase", marginBottom: 6 }}>ALLY CRM</div>
@@ -3587,7 +3776,7 @@ if (mChanged) setMama((prev) => ({ ...prev, tasks: adminTasks, creators }));
   const mod = MODULES[tab];
 
   return (
-    <div style={{ background: C.canvas, height: "100vh", overflow: "hidden", color: C.ink }}>
+    <div style={{ background: C.canvas, height: "var(--crm-height)", overflow: "hidden", color: C.ink }}>
       <style>{`
         * { box-sizing: border-box; }
         html, body { background: ${C.canvas}; }
@@ -3829,7 +4018,7 @@ if (mChanged) setMama((prev) => ({ ...prev, tasks: adminTasks, creators }));
               {tab === "overview" && <PersonalModule ally={ally} mama={mama} go={goFromHome} setAlly={setAlly} setMama={setMama} q={q} navRequest={navRequest} navigateToTask={navigateToTask} completeTask={completeTask} cal={cal} onSchedule={scheduleTask} onMove={moveScheduled} onResize={resizeScheduled} onUnschedule={unscheduleTask} onDeleteEvent={deleteOrphanEvent} syncTick={syncTick} profile={profile} />}
               {tab === "content" && <ContentModule pipeline={tab} data={ally} setData={setAlly} q={q} navRequest={navRequest} onContentSchedule={syncContentCalendar} registry={registry} />}
               {tab === "trialReels" && <TrialReelsModule data={ally} setData={setAlly} q={q} navigateToTask={navigateToTask} />}
-              {tab === "bodybuilding" && planRef && <BodybuildingModule key={user.uid} planRef={planRef} />}
+              {tab === "insights" && profile.id === "personal" && <ContentInsightsModule data={ally} q={q} registry={registry} navigateToTask={navigateToTask} go={go} />}
               {tab === "lifeAdmin" && <LifeAdminModule data={ally} setData={setAlly} q={q} />}
               {["brandContent", "deals"].includes(tab) && <DealsModule data={ally} setData={setAlly} q={q} navRequest={navRequest} onContentSchedule={syncContentCalendar} registry={registry} />}
               {tab === "mama" && <MamaModule data={mama} setData={setMama} ally={ally} setAlly={setAlly} q={q} navRequest={navRequest} navigateToTask={navigateToTask} completeTask={completeTask} />}
@@ -3850,7 +4039,7 @@ if (mChanged) setMama((prev) => ({ ...prev, tasks: adminTasks, creators }));
               const info = MODULES[t];
               const isHome = t === "overview";
               const roomy = visibleTabs.length <= 4;
-              const compactLabel = { brandContent: "BRANDS", musicContent: "MUSIC", bodybuilding: "TRAINING" }[t];
+              const compactLabel = { brandContent: "BRANDS", musicContent: "MUSIC", trialReels: "TRIALS", insights: "INSIGHTS" }[t];
               const Glyph = NAV_ICONS[info.icon];
               return (
                 <button key={t} className={`navbtn${isHome ? " navbtn-home" : ""}`} onClick={() => (t === "mama" ? goMamaCreators() : go(t))} title={info.label} aria-label={info.label} aria-current={on ? "page" : undefined}
@@ -3871,258 +4060,6 @@ if (mChanged) setMama((prev) => ({ ...prev, tasks: adminTasks, creators }));
         </div>
       </div>
     </div>
-  );
-}
-
-const BODYBUILDING_DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-const BODYBUILDING_MEALS = ["Breakfast", "Morning snack", "Lunch", "Afternoon snack", "Dinner"];
-
-function readBodybuildingPlan(json) {
-  const plan = JSON.parse(json);
-  const phrase = (value) => typeof value === "string" && value.trim().length > 0;
-  const pairs = (value) => Array.isArray(value) && value.every((pair) =>
-    Array.isArray(pair) && pair.length === 2 && pair.every(phrase));
-  if (plan?.version === 2) {
-    const foodLists = (entries) => Array.isArray(entries) && entries.length > 0 &&
-      entries.every((entry) => Array.isArray(entry) && entry.length === 2 &&
-        phrase(entry[0]) && Array.isArray(entry[1]) && entry[1].length > 0 && entry[1].every(phrase)) &&
-      new Set(entries.map(([label]) => label)).size === entries.length;
-    if (!phrase(plan.title) || !phrase(plan.weights) || !Number.isFinite(plan.calories) || plan.calories <= 0 ||
-        !Array.isArray(plan.macros) || plan.macros.length !== 3 ||
-        !["Protein", "Carbs", "Fats"].every((label, i) => Array.isArray(plan.macros[i]) &&
-          plan.macros[i][0] === label && Number.isFinite(plan.macros[i][1]) && plan.macros[i][1] > 0) ||
-        !foodLists(plan.groups) || !foodLists(plan.meals) ||
-        (plan.swapGuide !== undefined && (!Array.isArray(plan.swapGuide) || !plan.swapGuide.every((entry) =>
-          Array.isArray(entry) && entry.length === 3 && phrase(entry[0]) && phrase(entry[1]) &&
-          Array.isArray(entry[2]) && entry[2].every(phrase)) || !phrase(plan.mealRule) || !phrase(plan.macroNote)))) {
-      throw new Error("Choose a valid daily meal plan file.");
-    }
-    return plan;
-  }
-  if (plan?.version !== 1 || !phrase(plan.title) || !phrase(plan.weights) ||
-      !pairs(plan.targets) || !pairs(plan.notes) || !Array.isArray(plan.weeks) ||
-      plan.weeks.length !== 6 || !plan.weeks.every((week) =>
-        phrase(week?.title) && Array.isArray(week.days) && week.days.length === 7 &&
-        week.days.every((day) => Array.isArray(day) && day.length === 5 && day.every(phrase)))) {
-    throw new Error("Choose a valid six-week meal plan file.");
-  }
-  return plan;
-}
-
-function DailyBodybuildingPlan({ plan }) {
-  const [group, setGroup] = React.useState(plan.groups[0][0]);
-  const colors = [C.accent, C.sky, C.mint];
-  const mealMacros = Array.isArray(plan.mealMacros) && plan.mealMacros.length === plan.meals.length &&
-    plan.mealMacros.every((row) => Array.isArray(row) && row.length === 3 &&
-      row.every((grams) => Number.isFinite(grams) && grams >= 0)) ? plan.mealMacros : null;
-  const calorieEstimate = mealMacros?.reduce((sum, [protein, carbs, fat]) => sum + 4 * (protein + carbs) + 9 * fat, 0);
-  const energy = plan.macros.map(([, grams], i) => grams * (i === 2 ? 9 : 4));
-  const total = energy.reduce((sum, value) => sum + value, 0);
-  let stop = 0;
-  const stops = energy.map((value, i) => {
-    const start = stop;
-    stop += 100 * value / total;
-    return `${colors[i]} ${start}% ${stop}%`;
-  });
-  return <>
-    <div className="bb-nutrition">
-      <div className="bb-nutrition-copy">
-        <h2>Daily nutrition targets</h2>
-        <dl className="bb-targets">
-          <div><dt>Calories</dt><dd>{plan.calories.toLocaleString()} kcal</dd></div>
-          {plan.macros.map(([label, grams], i) => <div key={label} style={{ "--metric": colors[i] }}>
-            <dt>{label}</dt><dd>{grams} g</dd>
-          </div>)}
-        </dl>
-      </div>
-      <figure className="bb-chart">
-        <div className="bb-donut" aria-hidden="true" style={{ background: `conic-gradient(${stops.join(",")})` }} />
-        <figcaption><strong>Macro split by calories</strong><ul>
-          {plan.macros.map(([label], i) => <li key={label}>
-            <span className="bb-dot" style={{ background: colors[i] }} />{label}
-            <b>{(100 * energy[i] / total).toFixed(1)}%</b>
-          </li>)}
-        </ul></figcaption>
-      </figure>
-    </div>
-    <h2>Food options</h2>
-    <div className="bb-select" role="group" aria-label="Food groups">
-      {plan.groups.map(([label]) => <button key={label} type="button" aria-pressed={group === label}
-        onClick={() => setGroup(label)}>{label}</button>)}
-    </div>
-    <article className="bb-meal" aria-live="polite"><ul>
-      {(plan.groups.find(([label]) => label === group) || plan.groups[0])[1].map((food) => <li key={food}>{food}</li>)}
-    </ul></article>
-    <h2>Meals and portions</h2>
-    {mealMacros && <p>Estimated daily intake from the meals below · {calorieEstimate.toLocaleString()} kcal</p>}
-    <div className="bb-meals">
-      {plan.meals.map(([label, foods], i) => <details className="bb-meal" data-meal={i} key={label}>
-        <summary>{label}
-          {mealMacros && <div style={{ marginBlock: 6, display: "flex", gap: 10, flexWrap: "wrap" }}>
-            {mealMacros[i].map((grams, j) => <span key={j} style={{ color: colors[j] }}>
-              {grams} g {plan.macros[j][0].toLowerCase()}
-            </span>)}
-          </div>}
-        </summary>
-        <ul>{foods.map((food) => <li key={food}>{food}</li>)}</ul>
-      </details>)}
-    </div>
-    {Array.isArray(plan.swapGuide) && plan.swapGuide.length > 0 && <section aria-label="Meal swap guide">
-      <h2>Mix and match</h2>
-      <p>{plan.mealRule}</p>
-      <div className="bb-meals">
-        {plan.swapGuide.map(([label, target, foods], i) => <article className="bb-meal" data-meal={i} key={label}>
-          <h4>{target}</h4><ul>{foods.map((food) => <li key={food}>{food}</li>)}</ul>
-        </article>)}
-      </div>
-    </section>}
-  </>;
-}
-
-function BodybuildingModule({ planRef }) {
-  const [plan, setPlan] = React.useState(null);
-  const [loading, setLoading] = React.useState(true);
-  const [saving, setSaving] = React.useState(false);
-  const [error, setError] = React.useState("");
-  const [weekIndex, setWeekIndex] = React.useState(0);
-  const [dayIndex, setDayIndex] = React.useState(0);
-  const [weekly, setWeekly] = React.useState(false);
-
-  React.useEffect(() => planRef.onSnapshot((snapshot) => {
-    if (snapshot.metadata.hasPendingWrites) return;
-    try {
-      const json = snapshot.get("bodybuildingPlan");
-      setPlan(json ? readBodybuildingPlan(json) : null);
-    } catch {
-      setError("The saved meal plan could not be read.");
-    }
-    setLoading(false);
-  }, () => {
-    setLoading(false);
-    setError("Could not open your private meal plan. Reopen this tab to retry.");
-  }), [planRef]);
-
-  async function importPlan(event) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    setError("");
-    setSaving(true);
-    try {
-      if (file.size > 100_000) throw new Error("Choose a meal plan file under 100 KB.");
-      const imported = readBodybuildingPlan(await file.text());
-      await planRef.set({ bodybuildingPlan: JSON.stringify(imported) }, { merge: true });
-      setPlan(imported);
-      setWeekIndex(0);
-      setDayIndex(0);
-    } catch (err) {
-      setError(err.code ? "Could not save the meal plan. Try again when the CRM is online." : err.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  const week = plan?.weeks?.[weekIndex];
-  const macroColors = { Protein: C.accent, Carbs: C.sky, Fats: C.mint };
-  const macros = (plan?.targets || []).flatMap(([label, value]) => {
-    const grams = Number(value.match(/^(\d+(?:\.\d+)?)\s*g$/i)?.[1]);
-    return macroColors[label] && grams > 0
-      ? [{ label, value, color: macroColors[label], energy: grams * (label === "Fats" ? 9 : 4) }]
-      : [];
-  });
-  const macroEnergy = macros.reduce((total, macro) => total + macro.energy, 0);
-  let angle = 0;
-  const chartStops = macros.map((macro) => {
-    const start = angle;
-    angle += macro.energy / macroEnergy * 100;
-    return `${macro.color} ${start}% ${angle}%`;
-  });
-  const source = typeof plan?.source === "string" && plan.source.startsWith("https://mail.google.com/") ? plan.source : null;
-  const mealName = (index, day) => weekIndex === 2 && day === 3 && index === 3 ? "Pre-workout" : BODYBUILDING_MEALS[index];
-
-  return (
-    <section className="bb-plan" aria-label="Bodybuilding meal plan">
-      <header className="bb-hero">
-        <div>
-          <h1>{plan?.title || "Bodybuilding meal plan"}</h1>
-          {plan?.version === 1 && <p>6 weeks · 7 days per week · 5 meals per day</p>}
-        </div>
-        <label className="bb-import">
-          {saving ? "Saving…" : plan ? "Replace plan" : "Import meal plan"}
-          <input type="file" accept=".json,application/json" onChange={importPlan} disabled={saving || loading} />
-        </label>
-      </header>
-      {error && <p role="alert">{error}</p>}
-      {loading && <p role="status">Loading meal plan…</p>}
-      {!loading && !plan && !error && <p>Choose your meal plan JSON file to add it to this tab.</p>}
-      {plan?.version === 2 && <DailyBodybuildingPlan plan={plan} />}
-      {plan?.version === 1 && <>
-        <div className="bb-nutrition">
-          <div className="bb-nutrition-copy">
-            <h2>Daily nutrition targets</h2>
-            <dl className="bb-targets">
-              {plan.targets.map(([label, value]) => <div key={label} style={{ "--metric": macroColors[label] }}>
-                <dt>{label}</dt><dd>{value}</dd>
-              </div>)}
-            </dl>
-          </div>
-          {macros.length === 3 && <figure className="bb-chart" aria-label="Calorie share from each macro">
-            <div className="bb-donut" aria-hidden="true" style={{ background: `conic-gradient(${chartStops.join(",")})` }} />
-            <figcaption>
-              <strong>Macro split by calories</strong>
-              <ul>{macros.map((macro) => <li key={macro.label}>
-                <span className="bb-dot" style={{ background: macro.color }} />{macro.label}
-                <b>{(macro.energy / macroEnergy * 100).toFixed(1)}%</b>
-              </li>)}</ul>
-            </figcaption>
-          </figure>}
-        </div>
-        <div className="bb-select" role="group" aria-label="Choose a week">
-          {plan.weeks.map((entry, index) => (
-            <button key={index} type="button" aria-pressed={index === weekIndex} onClick={() => setWeekIndex(index)}>Week {index + 1}</button>
-          ))}
-        </div>
-        <div className="bb-week-heading">
-          <h2>{week.title}</h2>
-          <div className="bb-select" role="group" aria-label="Meal plan view">
-            <button type="button" aria-pressed={!weekly} onClick={() => setWeekly(false)}>Day</button>
-            <button type="button" aria-pressed={weekly} onClick={() => setWeekly(true)}>Week</button>
-          </div>
-        </div>
-        {weekly ? (
-          <div className="bb-table" tabIndex="0" role="region" aria-label="Weekly meals">
-            <table>
-              <thead><tr><th scope="col">Day</th>{BODYBUILDING_MEALS.map((name, index) =>
-                <th scope="col" key={name}>{index === 3 ? "Second snack" : name}</th>)}</tr></thead>
-              <tbody>{week.days.map((meals, day) => <tr key={day}>
-                <th scope="row"><button type="button" onClick={() => { setDayIndex(day); setWeekly(false); }}>{BODYBUILDING_DAYS[day]}</button></th>
-                {meals.map((meal, index) => <td key={index}>
-                  {mealName(index, day) === "Pre-workout" && <strong>Pre-workout · </strong>}{meal}
-                </td>)}
-              </tr>)}</tbody>
-            </table>
-          </div>
-        ) : <>
-          <div className="bb-select" role="group" aria-label="Choose a day">
-            {BODYBUILDING_DAYS.map((day, index) => <button type="button" key={day} aria-label={day}
-              aria-pressed={dayIndex === index} onClick={() => setDayIndex(index)}>{day.slice(0, 3)}</button>)}
-          </div>
-          <h3>{BODYBUILDING_DAYS[dayIndex]}</h3>
-          <div className="bb-meals">
-            {week.days[dayIndex].map((meal, index) => <article key={index} className="bb-meal" data-meal={index}>
-              <h4>{mealName(index, dayIndex)}</h4>
-              {meal.includes(" · ") ? <ul>{meal.split(" · ").map((item) => <li key={item}>{item}</li>)}</ul> : <p>{meal}</p>}
-            </article>)}
-          </div>
-        </>}
-        <details className="bb-notes">
-          <summary>Portions and training notes</summary>
-          <p>{plan.weights}</p>
-          <dl>{plan.notes.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-        </details>
-        {source && <a className="bb-source" href={source} target="_blank" rel="noopener noreferrer">Open original email and PDF</a>}
-      </>}
-    </section>
   );
 }
 

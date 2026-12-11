@@ -1,0 +1,124 @@
+(function (root) {
+  "use strict";
+
+  const dayMs = 86400000;
+  const topicRules = [
+    ["Joburg vs Cape Town", /\b(?:joburg|johannesburg)\b.*\bcape town\b|\bcape town\b.*\b(?:joburg|johannesburg)\b/i],
+    ["Safety & policing", /\b(?:saps|police|cop|cops|crime|criminals?|safe|safety|dangerous|robbery|hijack\w*)\b/i],
+    ["School & campus", /\b(?:school|matric|assembly|teacher|classroom|university|students?|varsity|campus)\b/i],
+    ["Dating & relationships", /\b(?:dating|relationship|boyfriends?|girlfriends?|break[- ]?up|f[\w*]* boys|first date|tinder)\b/i],
+    ["Gym & sport", /\b(?:gym\w*|rugby|cricket|preworkout|lifting|personal trainers?)\b/i],
+    ["Cape Town", /\b(?:cape town|capetonians?|stellenbosch)\b/i],
+    ["Joburg", /\b(?:joburg\w*|johannesburg|sandton)\b/i],
+    ["Family & friends", /\b(?:moms?|mums?|mothers?|dads?|parents?|family|friends?)\b/i],
+    ["Shopping, food & services", /\b(?:woolies|shopping|restaurants?|banking|internet support|delivery|pizza|cashiers?|takealot)\b/i],
+    ["Travel & holidays", /\b(?:flights?|airports?|beaches?|tourists?|holidays?|dezemba|december)\b/i],
+  ];
+
+  const topicFor = title => topicRules.find(([, pattern]) => pattern.test(title || ""))?.[0] || "";
+  const metric = value => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+  const rate = (action, views) => metric(action) !== null && metric(views) > 0 ? action * 1000 / views : null;
+  const asDay = value => {
+    if (typeof value === "number") return value;
+    if (!value) return NaN;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return Date.parse(value);
+    const timestamp = Date.parse(value);
+    return Number.isFinite(timestamp) ? Math.floor((timestamp + 2 * 3600000) / dayMs) * dayMs : NaN;
+  };
+  const age = (published, captured) => {
+    const days = (asDay(captured) - asDay(published)) / dayMs;
+    return Number.isFinite(days) && days >= 0 ? days : null;
+  };
+
+  function shortcode(url) {
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol === "https:" && ["www.instagram.com", "instagram.com"].includes(parsed.hostname)) {
+        return /^\/reel\/([\w-]+)\/?$/.exec(parsed.pathname)?.[1] || "";
+      }
+    } catch {}
+    return "";
+  }
+
+  function rowsByHeader(values, required) {
+    const [header = [], ...rows] = values || [];
+    if (!required.every(field => header.includes(field))) throw Error("The analytics sheet columns have changed.");
+    return rows.map(row => Object.fromEntries(header.map((key, index) => [key, row[index]])));
+  }
+
+  function readMetrics(values) {
+    return rowsByHeader(values, ["Post ID", "Skit ID", "Views", "Shares", "Published", "Captured", "Instagram reel URL"]).filter(row =>
+      row["Post ID"] && shortcode(row["Instagram reel URL"]) === row["Post ID"]
+    ).map(row => ({
+      id: row["Post ID"], skitId: row["Skit ID"] || "", title: row["Skit title / identifying clue"] || "",
+      match: row["Match status"] || "", url: row["Instagram reel URL"], published: row.Published,
+      captured: row.Captured, age: age(row.Published, row.Captured), isRepost: /^(?:yes|repost)\b/i.test(row.Repost || ""),
+      views: metric(row.Views), shares: metric(row.Shares), saved: metric(row.Saves),
+      reach: metric(row["Accounts reached (Meta API)"]), follows: metric(row.Follows),
+    }));
+  }
+
+  function readSignals(values) {
+    return rowsByHeader(values, ["Skit ID", "Post ID", "Script beat", "Audience signal", "Writing takeaway"])
+      .filter(row => row["Skit ID"] && row["Writing takeaway"]);
+  }
+
+  function trialCodes(items, jobs) {
+    return new Set([
+      ...items.flatMap(item => [item.trialUrl, ...(item.trialHistory || []).map(post => post.trialUrl || post.url)]),
+      ...jobs.flatMap(job => [job.trialUrl, job.priorPublication?.url, job.archivedTrialTest?.url]),
+    ].map(shortcode).filter(Boolean));
+  }
+
+  function trialComparisons(items, jobs, posts) {
+    const byOriginal = new Map(items.map(item => [item.originalMediaId, item]));
+    for (const job of jobs) {
+      const entry = byOriginal.get(job.originalMediaId) || {};
+      byOriginal.set(job.originalMediaId, {
+        ...entry, ...job, skitId: job.skitId || entry.skitId,
+        trialMetrics: job.trialMetrics || entry.trialMetrics,
+        originalMetrics: job.originalMetrics || entry.originalMetrics,
+      });
+    }
+    const originalByCode = new Map(posts.map(post => [post.id, post]));
+    return Array.from(byOriginal.values()).filter(item => item.status === "posted" || item.trialUrl).map(item => {
+      const original = item.originalMetrics;
+      const fromSheet = originalByCode.get(shortcode(item.originalUrl));
+      const originalAge = age(item.originalPublishedAt, original?.asOf);
+      const trialAge = age(item.postedAt, item.trialMetrics?.asOf);
+      const comparable = originalAge !== null && originalAge === trialAge && Boolean(original && item.trialMetrics);
+      const useSheet = fromSheet?.views != null && (!original || asDay(fromSheet.captured) > asDay(original.asOf));
+      return {
+        id: item.id, skitId: item.skitId || fromSheet?.skitId, title: item.title, originalUrl: item.originalUrl,
+        trialUrl: item.trialUrl, trial: item.trialMetrics, trialAge, comparable,
+        original: comparable || !useSheet ? original : { ...fromSheet, asOf: fromSheet.captured },
+        originalAge: comparable || !useSheet ? originalAge : fromSheet.age,
+      };
+    });
+  }
+
+  function groupedRates(posts, action, group) {
+    const perSkit = new Map();
+    for (const row of posts) {
+      if (!group(row) || !row.skitId || row.isRepost || rate(row[action], row.views) === null) continue;
+      const previous = perSkit.get(row.skitId);
+      if (!previous || asDay(row.published) < asDay(previous.published)) perSkit.set(row.skitId, row);
+    }
+    const grouped = new Map();
+    for (const row of perSkit.values()) {
+      const label = group(row);
+      if (!grouped.has(label)) grouped.set(label, []);
+      grouped.get(label).push(rate(row[action], row.views));
+    }
+    return Array.from(grouped, ([label, scores]) => {
+      scores.sort((a, b) => a - b);
+      const middle = Math.floor(scores.length / 2);
+      const median = scores.length % 2 ? scores[middle] : (scores[middle - 1] + scores[middle]) / 2;
+      return { label, median, count: scores.length };
+    });
+  }
+
+  const api = { age, asDay, rate, shortcode, topicFor, readMetrics, readSignals, trialCodes, trialComparisons, groupedRates };
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.ContentInsights = api;
+})(typeof window === "object" ? window : globalThis);
