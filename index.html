@@ -2474,6 +2474,7 @@ function ContentInsightsModule({ data, q, registry, navigateToTask, go }) {
   const [ageFilter, setAgeFilter] = useState("all");
   const [action, setAction] = useState("shares");
   const [topicFilter, setTopicFilter] = useState("");
+  const [archiveTopic, setArchiveTopic] = useState("");
   const [sort, setSort] = useState("recent");
   const [reload, setReload] = useState(0);
   const [sheet, setSheet] = useState(null);
@@ -2516,6 +2517,15 @@ function ContentInsightsModule({ data, q, registry, navigateToTask, go }) {
 
   const scriptList = data.content?.items || [];
   const scripts = new Map(scriptList.map(script => [script.id, script]));
+  const archiveGroups = new Map();
+  for (const script of scriptList) {
+    const topic = A.topicFor(script.title, script.desc || script.description || "");
+    archiveGroups.set(topic, (archiveGroups.get(topic) || 0) + 1);
+  }
+  const archiveTopics = [...archiveGroups].sort((a,b) => b[1]-a[1]);
+  const archivePalette = ["#72dfc2","#c4acff","#ffada1","#f4ca73","#75a8eb","#e48eb7","#a9d47b","#d69b75","#85c9cb","#a5a7d7","#85858c"];
+  let archiveAngle = 0;
+  const archiveStops = archiveTopics.map(([,count],i) => { const start=archiveAngle; archiveAngle += count / Math.max(scriptList.length,1) * 100; return `${archivePalette[i % archivePalette.length]} ${start}% ${archiveAngle}%`; });
   const items = data.trialReels?.items || [];
   const trialIds = A.trialCodes(items, jobs || []);
   const signalsBySkit = new Map();
@@ -2526,7 +2536,7 @@ function ContentInsightsModule({ data, q, registry, navigateToTask, go }) {
   }
   const posts = (sheet?.posts || []).filter(post => !trialIds.has(post.id)).map(post => {
     const script = scripts.get(post.skitId);
-    return { ...post, script, title: script?.title || post.title || "Instagram reel", topic: post.skitId ? A.topicFor(script?.title || post.title) : "" };
+    return { ...post, script, title: script?.title || post.title || "Instagram reel", topic: post.skitId ? A.topicFor(script?.title || post.title, script?.desc || script?.description || "") : "" };
   });
   const linkedIds = new Set(posts.map(post => post.skitId).filter(Boolean));
   const unmatchedScripts = scriptList.filter(script => !linkedIds.has(script.id));
@@ -2614,7 +2624,7 @@ function ContentInsightsModule({ data, q, registry, navigateToTask, go }) {
               <td>{number(row.views)}</td><td>{number(row.shares)}</td><td>{number(row.saved)}</td><td>{number(score(row))}</td>
             </tr>)}</tbody></table></div> : <p className="ci-muted">No reels in this selection.</p>}
           </div>
-          <div className="ci-panel ci-stack"><h2>Skit archive ({scriptList.length})</h2><p className="ci-muted">All CRM scripts, including those without Instagram metrics yet.</p><div className="ci-archive">{scriptList.filter(script => matches({title:script.title})).map(script => <button key={script.id} onClick={() => openScript(script.id)}><span>{script.title || "Untitled skit"}</span><small>{linkedIds.has(script.id) ? "Reel linked" : script.status || "No reel linked"}</small></button>)}</div></div>
+          <div className="ci-panel ci-stack"><h2>Skit archive ({scriptList.length})</h2><p className="ci-muted">Every CRM skit appears here. Topic distribution covers the full registry; performance charts above use only reels with measured Instagram data.</p><div className="ci-topic-layout"><div className="ci-topic-pie" role="img" aria-label={"Topics across " + scriptList.length + " registry skits"} style={{background: `conic-gradient(${archiveStops.join(",") || "#393941 0% 100%"})`}}><div><strong>{scriptList.length}</strong><span>skits</span></div></div><div className="ci-topic-legend">{archiveTopics.map(([topic,count],i)=><button key={topic} aria-pressed={archiveTopic===topic} onClick={()=>setArchiveTopic(archiveTopic===topic?"":topic)}><i style={{background:archivePalette[i % archivePalette.length]}}/><span>{topic}</span><b>{count}</b></button>)}</div></div><p className="ci-muted">{archiveTopic ? archiveTopic + " · select again to clear" : "Select a topic to filter the scripts below."}</p><div className="ci-archive">{scriptList.filter(script => matches({title:script.title}) && (!archiveTopic || A.topicFor(script.title,script.desc || script.description || "")===archiveTopic)).map(script => <button key={script.id} onClick={() => openScript(script.id)}><span>{script.title || "Untitled skit"}</span><small>{linkedIds.has(script.id) ? "Reel linked" : "No measured reel"}</small></button>)}</div></div>
         </>}
       </>}
     </> : <>
