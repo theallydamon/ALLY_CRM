@@ -5,16 +5,16 @@
   // Ordered, conservative categories. A title is stronger evidence than incidental dialogue.
   const topicRules = [
     ["Joburg vs Cape Town", /(?:joburg|johannesburg|jhb|joburgers?).*(?:cape town|capetonians?|cpt)|(?:cape town|capetonians?|cpt).*(?:joburg|johannesburg|jhb|joburgers?)/i],
-    ["Safety & policing", /\\b(?:saps|police|cops?|crime|criminals?|safe|safety|dangerous|robbery|hijack\\w*|home affairs)\\b/i],
-    ["School & campus", /\\b(?:school|matric|assembly|teachers?|classroom|universit\\w*|students?|varsity|campus|first years?)\\b/i],
-    ["Dating & relationships", /\\b(?:dating|relationship|boyfriends?|girlfriends?|break.?up|f[\\w*]* boys|first date|tinder|flirting|hook.?up|girls taking group photos)\\b/i],
-    ["Gym & sport", /\\b(?:gym\\w*|rugby|cricket|pre.?workout|lifting|personal trainers?|running|hiking)\\b/i],
-    ["Family & friends", /\\b(?:moms?|mums?|mothers?|dads?|parents?|famil\\w*|friends?|siblings?|wedding)\\b/i],
-    ["Shopping, food & services", /\\b(?:woolies|shopping|restaurants?|banking|internet|delivery|pizza|cashiers?|takealot|dis.?chem|customer service|rentals?)\\b/i],
-    ["Travel & holidays", /\\b(?:flights?|airports?|beaches?|tourists?|holidays?|dezemba|december|vacation)\\b/i],
-    ["South African culture", /\\b(?:south african|afrikaans|slang|boets?|braai|shame|just now|jolling)\\b/i],
-    ["Cape Town", /\\b(?:cape town|capetonians?|stellenbosch|cpt)\\b/i],
-    ["Joburg", /\\b(?:joburg\\w*|johannesburg|sandton|jhb)\\b/i],
+    ["Safety & policing", /\b(?:saps|police|cops?|crime|criminals?|safe|safety|dangerous|robbery|hijack\w*|home affairs)\b/i],
+    ["School & campus", /\b(?:school|matric|assembly|teachers?|classroom|universit\w*|students?|varsity|campus|first years?)\b/i],
+    ["Dating & relationships", /\b(?:dating|relationship|boyfriends?|girlfriends?|break.?up|f[\w*]* boys|first date|tinder|flirting|hook.?up|girls taking group photos)\b/i],
+    ["Gym & sport", /\b(?:gym\w*|rugby|cricket|pre.?workout|lifting|personal trainers?|running|hiking)\b/i],
+    ["Family & friends", /\b(?:moms?|mums?|mothers?|dads?|parents?|famil\w*|friends?|siblings?|wedding)\b/i],
+    ["Shopping, food & services", /\b(?:woolies|shopping|restaurants?|banking|internet|delivery|pizza|cashiers?|takealot|dis.?chem|customer service|rentals?)\b/i],
+    ["Travel & holidays", /\b(?:flights?|airports?|beaches?|tourists?|holidays?|dezemba|december|vacation)\b/i],
+    ["South African culture", /\b(?:south african|afrikaans|slang|boets?|braai|shame|just now|jolling)\b/i],
+    ["Cape Town", /\b(?:cape town|capetonians?|stellenbosch|cpt)\b/i],
+    ["Joburg", /\b(?:joburg\w*|johannesburg|sandton|jhb)\b/i],
   ];
 
   const topicFor = (title, script = "") => {
