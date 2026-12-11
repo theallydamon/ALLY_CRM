@@ -2621,7 +2621,7 @@ function ContentInsightsModule({ data, q, registry, navigateToTask, go }) {
               <td>{day(row.published)}</td><td>{day(row.captured)}</td><td>{row.age == null ? "—" : row.age + "d"}</td>
               <td>{number(row.views)}</td><td>{number(row.shares)}</td><td>{number(row.saved)}</td><td>{number(score(row))}</td>
             </tr>)}</tbody></table></div> : <p className="ci-muted">No reels in this selection.</p>}</div></details>
-        </>}}
+        </>}
       </>}
     </> : <>
       <AudienceStudio rows={comparisons.filter(r=>r.trial).map(r=>({...r.trial,id:A.shortcode(r.trialUrl)||r.id,title:r.title,topic:A.topicFor(r.title),skitId:r.skitId,url:r.trialUrl,captured:r.trial.asOf,published:r.postedAt}))} signals={signalsBySkit} scripts={scripts} openScript={openScript}/>
