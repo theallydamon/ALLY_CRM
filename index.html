@@ -2514,7 +2514,8 @@ function ContentInsightsModule({ data, q, registry, navigateToTask, go }) {
     return () => controller.abort();
   }, [registry.active, registry.sheetFetch, reload]);
 
-  const scripts = new Map((data.content?.items || []).map(script => [script.id, script]));
+  const scriptList = data.content?.items || [];
+  const scripts = new Map(scriptList.map(script => [script.id, script]));
   const items = data.trialReels?.items || [];
   const trialIds = A.trialCodes(items, jobs || []);
   const signalsBySkit = new Map();
@@ -2527,6 +2528,9 @@ function ContentInsightsModule({ data, q, registry, navigateToTask, go }) {
     const script = scripts.get(post.skitId);
     return { ...post, script, title: script?.title || post.title || "Instagram reel", topic: post.skitId ? A.topicFor(script?.title || post.title) : "" };
   });
+  const linkedIds = new Set(posts.map(post => post.skitId).filter(Boolean));
+  const unmatchedScripts = scriptList.filter(script => !linkedIds.has(script.id));
+  const unlinkedReels = posts.filter(post => !post.skitId || !scripts.has(post.skitId));
   const query = q.trim().toLowerCase();
   const matches = row => !query || row.title?.toLowerCase().includes(query);
   const ages = { first: [0, 1], week: [2, 7], second: [8, 14], older: [15, Infinity] };
@@ -2589,7 +2593,8 @@ function ContentInsightsModule({ data, q, registry, navigateToTask, go }) {
             
             <button onClick={() => setReload(value => value + 1)}>Refresh</button>
           </div>
-          <AudienceStudio rows={aged} signals={signalsBySkit} scripts={scripts} openScript={openScript}/>
+          <div className="ci-coverage"><div><strong>{posts.length}</strong><span>Measured reels</span></div><div><strong>{linkedIds.size}</strong><span>Scripts linked</span></div><div><strong>{unmatchedScripts.length}</strong><span>Scripts awaiting a reel match</span></div><div><strong>{unlinkedReels.length}</strong><span>Reels awaiting a script match</span></div></div>
+           <AudienceStudio rows={aged} signals={signalsBySkit} scripts={scripts} openScript={openScript}/>
           <div className="ci-panel ci-stack">
             <div className="ci-heading"><h2>Reels ({filtered.length})</h2><div className="ci-controls">
               <label>Topic <select value={topicFilter} onChange={e => setTopicFilter(e.target.value)}><option value="">All topics</option>{topicOptions.map(topic => <option key={topic}>{topic}</option>)}</select></label>
@@ -2609,6 +2614,7 @@ function ContentInsightsModule({ data, q, registry, navigateToTask, go }) {
               <td>{number(row.views)}</td><td>{number(row.shares)}</td><td>{number(row.saved)}</td><td>{number(score(row))}</td>
             </tr>)}</tbody></table></div> : <p className="ci-muted">No reels in this selection.</p>}
           </div>
+          <div className="ci-panel ci-stack"><h2>Skit archive ({scriptList.length})</h2><p className="ci-muted">All CRM scripts, including those without Instagram metrics yet.</p><div className="ci-archive">{scriptList.filter(script => matches({title:script.title})).map(script => <button key={script.id} onClick={() => openScript(script.id)}><span>{script.title || "Untitled skit"}</span><small>{linkedIds.has(script.id) ? "Reel linked" : script.status || "No reel linked"}</small></button>)}</div></div>
         </>}
       </>}
     </> : <>
