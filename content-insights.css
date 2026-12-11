@@ -1,0 +1,39 @@
+.ci { display: grid; gap: 18px; font-size: 13px; }
+.ci h2, .ci h3, .ci p { margin: 0; }
+.ci h2 { font-size: 18px; }
+.ci h3 { font-size: 15px; }
+.ci a { color: #ff9b9d; }
+.ci a:hover { text-decoration: underline; }
+.ci .ci-muted { color: #b3b3be; }
+.ci-heading, .ci-controls, .ci-links { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.ci-heading { justify-content: space-between; }
+.ci button, .ci select {
+  background: #1d1d23; color: #eeeef2; border: 1px solid #393941; border-radius: 8px;
+  min-height: 34px; padding: 5px 11px; font: inherit;
+}
+.ci button:hover { background: #303039; }
+.ci button[aria-pressed="true"] { border-color: #e6090f; background: #3b171b; }
+.ci label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ci-panel { background: #141417; border: 1px solid #303036; border-radius: 13px; padding: 15px; min-width: 0; }
+.ci-totals, .ci-trials { display: grid; gap: 10px; }
+.ci-totals { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+.ci-trials { grid-template-columns: repeat(auto-fit, minmax(min(100%, 325px), 1fr)); }
+.ci-totals strong { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+.ci-stack { display: grid; gap: 10px; }
+.ci-bars { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.ci-bars li { display: grid; grid-template-columns: minmax(95px, 1fr) minmax(40px, 2fr) auto; gap: 8px; align-items: center; }
+.ci-bars progress { width: 100%; height: 11px; accent-color: #fb555a; }
+.ci-table-scroll { overflow-x: auto; }
+.ci table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ci th, .ci td { padding: 9px 7px; border-bottom: 1px solid #2e2e35; text-align: right; vertical-align: top; }
+.ci th:first-child, .ci td:first-child { text-align: left; }
+.ci td:not(:first-child), .ci th:not(:first-child) { white-space: nowrap; }
+.ci td strong { display: block; }
+.ci details { max-width: 360px; margin-top: 6px; }
+.ci summary { cursor: pointer; }
+.ci details p { margin-top: 5px; }
+@media (max-width: 520px) {
+  .ci { gap: 12px; }
+  .ci-panel { padding: 11px; }
+  .ci-table-scroll { max-width: 100%; }
+}
