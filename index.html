@@ -33,7 +33,7 @@
 <script src="functions/brand-content.js?v=20261031-grouped"></script>
 <link rel="stylesheet" href="brand-deals.css?v=20261031-practical" />
 <script src="content-insights.js?v=4"></script>
-<link rel="stylesheet" href="content-insights.css?v=3" />
+<link rel="stylesheet" href="content-insights.css?v=5" />
 <!-- Google Identity Services. Provides google.accounts.oauth2 for the Calendar access token.
      Deliberately separate from Firebase Auth: Firebase signs you IN (identity), GIS grants the
      app permission to touch your CALENDAR (authorisation). They are different concerns and
@@ -2595,17 +2595,15 @@ function ContentInsightsModule({ data, q, registry, navigateToTask, go }) {
         {error && <div className="ci-controls" role="alert"><span>{error}</span><button onClick={() => setReload(value => value + 1)}>Retry</button></div>}
         {!sheet && !error && <p role="status">Loading Instagram metrics…</p>}
         {sheet && <>
-          <div className="ci-controls">
-            <label>Capture age <select value={ageFilter} onChange={e => { setAgeFilter(e.target.value); setTopicFilter(""); }}>
-              <option value="all">All snapshot ages</option><option value="first">Days 0–1</option><option value="week">Days 2–7</option>
-              <option value="second">Days 8–14</option><option value="older">Day 15 and later</option>
-            </select></label>
-            
-            <button onClick={() => setReload(value => value + 1)}>Refresh</button>
-          </div>
-          <div className="ci-coverage"><div><strong>{posts.length}</strong><span>Measured reels</span></div><div><strong>{linkedIds.size}</strong><span>Scripts linked</span></div><div><strong>{unmatchedScripts.length}</strong><span>Scripts awaiting a reel match</span></div><div><strong>{unlinkedReels.length}</strong><span>Reels awaiting a script match</span></div></div>
-           <AudienceStudio rows={aged} signals={signalsBySkit} scripts={scripts} openScript={openScript}/>
-          <div className="ci-panel ci-stack">
+          <section className="ci-overview" aria-label="Your content overview">
+            <div className="ci-overview-head"><div><span className="ci-eyebrow">YOUR CONTENT MAP</span><h2>What are you making?</h2><p>Explore all {scriptList.length} CRM skits by topic. Pick a slice to open that part of your library.</p></div><div className="ci-controls"><label>Snapshot age <select value={ageFilter} onChange={e => { setAgeFilter(e.target.value); setTopicFilter(""); }}><option value="all">All dates</option><option value="first">Days 0–1</option><option value="week">Days 2–7</option><option value="second">Days 8–14</option><option value="older">Day 15+</option></select></label><button onClick={() => setReload(value => value + 1)}>Refresh data</button></div></div>
+            <div className="ci-overview-main"><div className="ci-topic-pie" role="img" aria-label={"Topics across " + scriptList.length + " registry skits"} style={{background: `conic-gradient(${archiveStops.join(",") || "#393941 0% 100%"})`}}><div><strong>{scriptList.length}</strong><span>CRM skits</span></div></div><div className="ci-overview-right"><div className="ci-topic-legend">{archiveTopics.map(([topic,count],i)=><button key={topic} aria-pressed={archiveTopic===topic} onClick={()=>setArchiveTopic(archiveTopic===topic?"":topic)}><i style={{background:archivePalette[i % archivePalette.length]}}/><span>{topic}</span><b>{count}</b></button>)}</div><p className="ci-muted">Topics include ideas and posted skits. “Other / review” means the title and script setup did not give a clear category.</p></div></div>
+            <div className="ci-coverage"><div><strong>{posts.length}</strong><span>Reels with metrics</span></div><div><strong>{linkedIds.size}</strong><span>Verified script links</span></div><div><strong>{unlinkedReels.length}</strong><span>Reels needing a script match</span></div><div><strong>{scriptList.length}</strong><span>Skits in CRM</span></div></div>
+          </section>
+          <details className="ci-panel ci-details ci-library" open={!!archiveTopic} key={archiveTopic || "all"}><summary><span>{archiveTopic || "Browse the skit library"} ({archiveTopic ? archiveGroups.get(archiveTopic) : scriptList.length})</span><small>{archiveTopic ? "Selected topic · click the topic again to clear" : "All ideas, scripts and posted skits"}</small></summary><div className="ci-detail-body"><div className="ci-archive">{scriptList.filter(script => matches({title:script.title}) && (!archiveTopic || A.topicFor(script.title,script.desc || script.description || "")===archiveTopic)).map(script => <button key={script.id} onClick={() => openScript(script.id)}><span>{script.title || "Untitled skit"}</span><small>{linkedIds.has(script.id) ? "Reel linked" : "No measured reel"}</small></button>)}</div></div></details>
+          <div className="ci-section-heading"><span className="ci-eyebrow">INSTAGRAM PERFORMANCE</span><h2>What actually performs?</h2><p>Real Instagram results below. Topic comparisons use verified script links only, so the sample size is shown on each chart.</p></div>
+          <AudienceStudio rows={aged} signals={signalsBySkit} scripts={scripts} openScript={openScript}/>
+          <details className="ci-panel ci-stack ci-details"><summary><span>Explore all {filtered.length} measured reels</span><small>Search, sort and compare individual posts</small></summary><div className="ci-detail-body">
             <div className="ci-heading"><h2>Reels ({filtered.length})</h2><div className="ci-controls">
               <label>Topic <select value={topicFilter} onChange={e => setTopicFilter(e.target.value)}><option value="">All topics</option>{topicOptions.map(topic => <option key={topic}>{topic}</option>)}</select></label>
               <label>Metric <select value={action} onChange={e => setAction(e.target.value)}>
@@ -2622,10 +2620,8 @@ function ContentInsightsModule({ data, q, registry, navigateToTask, go }) {
                 {rowLinks(row.skitId, row.url)}{notes(row.skitId)}</td>
               <td>{day(row.published)}</td><td>{day(row.captured)}</td><td>{row.age == null ? "—" : row.age + "d"}</td>
               <td>{number(row.views)}</td><td>{number(row.shares)}</td><td>{number(row.saved)}</td><td>{number(score(row))}</td>
-            </tr>)}</tbody></table></div> : <p className="ci-muted">No reels in this selection.</p>}
-          </div>
-          <div className="ci-panel ci-stack"><h2>Skit archive ({scriptList.length})</h2><p className="ci-muted">Every CRM skit appears here. Topic distribution covers the full registry; performance charts above use only reels with measured Instagram data.</p><div className="ci-topic-layout"><div className="ci-topic-pie" role="img" aria-label={"Topics across " + scriptList.length + " registry skits"} style={{background: `conic-gradient(${archiveStops.join(",") || "#393941 0% 100%"})`}}><div><strong>{scriptList.length}</strong><span>skits</span></div></div><div className="ci-topic-legend">{archiveTopics.map(([topic,count],i)=><button key={topic} aria-pressed={archiveTopic===topic} onClick={()=>setArchiveTopic(archiveTopic===topic?"":topic)}><i style={{background:archivePalette[i % archivePalette.length]}}/><span>{topic}</span><b>{count}</b></button>)}</div></div><p className="ci-muted">{archiveTopic ? archiveTopic + " · select again to clear" : "Select a topic to filter the scripts below."}</p><div className="ci-archive">{scriptList.filter(script => matches({title:script.title}) && (!archiveTopic || A.topicFor(script.title,script.desc || script.description || "")===archiveTopic)).map(script => <button key={script.id} onClick={() => openScript(script.id)}><span>{script.title || "Untitled skit"}</span><small>{linkedIds.has(script.id) ? "Reel linked" : "No measured reel"}</small></button>)}</div></div>
-        </>}
+            </tr>)}</tbody></table></div> : <p className="ci-muted">No reels in this selection.</p>}</div></details>
+        </>}}
       </>}
     </> : <>
       <AudienceStudio rows={comparisons.filter(r=>r.trial).map(r=>({...r.trial,id:A.shortcode(r.trialUrl)||r.id,title:r.title,topic:A.topicFor(r.title),skitId:r.skitId,url:r.trialUrl,captured:r.trial.asOf,published:r.postedAt}))} signals={signalsBySkit} scripts={scripts} openScript={openScript}/>
