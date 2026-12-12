@@ -96,3 +96,7 @@
 .ci-library .ci-archive small{white-space:normal;flex-shrink:0;text-align:right}
 @media(max-width:900px){.ci-overview-main{grid-template-columns:1fr}.ci-overview .ci-topic-pie{width:min(75vw,360px)}.ci-overview .ci-coverage{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:550px){.ci{padding:12px 10px 34px}.ci-overview{padding:18px;gap:20px}.ci-overview .ci-topic-pie{width:min(76vw,300px)}.ci-overview .ci-topic-legend{grid-template-columns:repeat(2,minmax(0,1fr))}.ci .ci-overview .ci-topic-legend button{font-size:13px}.ci-details>summary{flex-wrap:wrap}.ci-details>summary small{width:100%;margin:0}}
+
+/* Full-width dashboard drilldowns; the narrow details rule is for inline notes. */
+.ci > .ci-details{max-width:none;width:100%;box-sizing:border-box}
+.ci > .ci-details .ci-table-scroll{min-width:0;width:100%}
