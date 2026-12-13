@@ -169,6 +169,119 @@ html,body,#root{height:100%;margin:0;background:#0B0B0D;font-family:-apple-syste
 @media(prefers-reduced-motion:reduce) { .perf button,.creator-calendar button { transition:none; } }
 
 </style>
+<style>
+
+/* Shared CRM palette. Page accents identify sections; workflow colors retain their original roles. */
+:root {
+  --crm-body: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --crm-display: "Bricolage Grotesque", "DM Sans", system-ui, sans-serif;
+  --crm-numbers: "IBM Plex Mono", ui-monospace, monospace;
+  --crm-violet:#c4aaff;
+  --crm-mint:#78e5c9;
+  --crm-pink:#ff9fc6;
+  --crm-gold:#f4cb82;
+  --crm-blue:#8ab9fa;
+  --crm-canvas:#100e16;
+  --crm-border:#e0c8ff28;
+  --crm-muted:#bcb2cb;
+  color-scheme:dark;
+}
+html,body,#root { background:var(--crm-canvas); font-family:var(--crm-body); }
+.crm-shell {
+  --page-accent:var(--crm-violet);
+  background:radial-gradient(ellipse at 91% 0%,color-mix(in srgb,var(--page-accent) 11%,transparent),transparent 53%),var(--crm-canvas);
+}
+.crm-shell[data-tab="content"],.crm-shell[data-tab="creators"],.crm-shell[data-tab="mama"] { --page-accent:var(--crm-mint); }
+.crm-shell[data-tab="brandContent"],.crm-shell[data-tab="deals"] { --page-accent:var(--crm-pink); }
+.crm-shell[data-tab="lifeAdmin"],.crm-shell[data-tab="adminTasks"] { --page-accent:var(--crm-gold); }
+.crm-shell[data-tab="aiTasks"] { --page-accent:var(--crm-blue); }
+.crm-shell[data-tab="trialReels"],.crm-shell[data-tab="insights"] { background:var(--crm-canvas); }
+.crm-shell .app-header,.crm-shell .main-nav { background:#15111de8; }
+.crm-shell .app-header { border-bottom-color:var(--crm-border) !important; }
+.crm-shell .header-search { background:#21192d !important; }
+.crm-shell .page-title,.crm-shell .page-h1,.crm-shell .crm-section-heading,
+.crm-shell .life-heading,.crm-shell .routine-heading,.crm-shell .brand-space h1,
+.crm-shell .brand-space h2 {
+  font-family:var(--crm-display) !important;
+  letter-spacing:-.035em !important;
+}
+.crm-shell .page-title { font-weight:780 !important; }
+.crm-shell .page-subtitle { font-family:var(--crm-body); }
+.crm-shell .page-subtitle span,.crm-shell .life-heading span { color:var(--page-accent) !important; }
+.crm-shell .navbtn { --nav-accent:var(--crm-violet); }
+.crm-shell .navbtn[data-nav-tab="content"],.crm-shell .navbtn[data-nav-tab="creators"] { --nav-accent:var(--crm-mint); }
+.crm-shell .navbtn[data-nav-tab="brandContent"] { --nav-accent:var(--crm-pink); }
+.crm-shell .navbtn[data-nav-tab="adminTasks"] { --nav-accent:var(--crm-gold); }
+.crm-shell .navbtn[data-nav-tab="aiTasks"] { --nav-accent:var(--crm-blue); }
+.crm-shell .navbtn[aria-current="page"] {
+  background:color-mix(in srgb,var(--nav-accent) 14%,transparent) !important;
+  border-color:color-mix(in srgb,var(--nav-accent) 42%,transparent) !important;
+}
+.crm-shell .navbtn[aria-current="page"] .navbtn-label { color:var(--nav-accent) !important; }
+.crm-shell .navbtn[aria-current="page"] .navbtn-glyph { color:var(--nav-accent); }
+.crm-shell .navbtn-badge { font-family:var(--crm-numbers); }
+.crm-shell :is(button,a,input,select,textarea,[contenteditable]):focus-visible {
+  outline:2px solid var(--page-accent);
+  outline-offset:3px;
+}
+.crm-shell .pillar-card:hover { border-color:color-mix(in srgb,var(--page-accent) 48%,transparent) !important; }
+.crm-shell .daycell:hover { box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--page-accent) 48%,transparent); }
+.crm-shell .routine-card {
+  background:radial-gradient(ellipse at 10% 0%,#36284e,#20192c 66%,#1b1625) !important;
+  border-color:var(--crm-border) !important;
+}
+.crm-shell .routine-heading { font-size:clamp(23px,2.5vw,32px) !important; }
+.crm-shell .routine-time { font-family:var(--crm-numbers); }
+.crm-shell .routine-row {
+  background:linear-gradient(100deg,color-mix(in srgb,var(--routine-tint) 26%,#21162d),#1e1729 92%) !important;
+  border-left:3px solid var(--routine-tint);
+  color:#f4efff !important;
+}
+.crm-shell .routine-time { color:var(--routine-tint); }
+.crm-shell .content-summary { background:linear-gradient(122deg,#21362f,#232039 80%) !important; }
+.crm-shell .content-stage-nav button { --stage-accent:var(--crm-violet); }
+.crm-shell .content-stage-nav button[data-stage="To Film"] { --stage-accent:var(--crm-gold); }
+.crm-shell .content-stage-nav button[data-stage="To Edit"] { --stage-accent:var(--crm-mint); }
+.crm-shell .content-stage-nav button[data-stage="Ready to Post"],.crm-shell .content-stage-nav button[data-stage="Scheduled"] { --stage-accent:var(--crm-blue); }
+.crm-shell .content-stage-nav button[data-stage="Posted"] { --stage-accent:#bdb1d0; }
+.crm-shell .content-stage-nav button { background:color-mix(in srgb,var(--stage-accent) 10%,#1b1625) !important; border-color:color-mix(in srgb,var(--stage-accent) 27%,transparent) !important; color:var(--stage-accent) !important; }
+.crm-shell .content-stage-nav button[aria-pressed="true"] { background:var(--stage-accent) !important; border-color:var(--stage-accent) !important; color:#181323 !important; }
+.crm-shell .content-lane { background:linear-gradient(145deg,#1f192a,#15121c 420px) !important; }
+.crm-shell .content-skit { background:linear-gradient(110deg,#b597ff12,#ffffff06) !important; }
+.crm-shell .content-skit:hover { background:linear-gradient(110deg,#b597ff20,#ffffff0c) !important; }
+.crm-shell .content-stage-label { font-family:var(--crm-display) !important; font-size:14px !important; }
+.crm-shell .content-stage-count { font-family:var(--crm-numbers); }
+.crm-shell .brand-space { --brand-line:#e6c5ff2a; --brand-muted:var(--crm-muted); --brand-violet:var(--crm-violet); }
+.crm-shell .brand-space h1 { font-weight:760; }
+.crm-shell .brand-space h1 span { color:var(--crm-pink); }
+.crm-shell .brand-eyebrow { color:var(--crm-pink); }
+.crm-shell .brand-metrics { background:linear-gradient(125deg,#37243b,#21192c); }
+.crm-shell .brand-metric { --brand-metric-color:var(--crm-violet); }
+.crm-shell .brand-metric:nth-child(2) { --brand-metric-color:var(--crm-mint); }
+.crm-shell .brand-metric:nth-child(3) { --brand-metric-color:var(--crm-blue); }
+.crm-shell .brand-metric:nth-child(4) { --brand-metric-color:var(--crm-gold); }
+.crm-shell .brand-metric:nth-child(5) { --brand-metric-color:var(--crm-pink); }
+.crm-shell .brand-money-metrics .brand-metric:first-child { --brand-metric-color:var(--crm-mint); }
+.crm-shell .brand-money-metrics .brand-metric:nth-child(2) { --brand-metric-color:var(--crm-gold); }
+.crm-shell .brand-metric strong { color:var(--brand-metric-color); font-family:var(--crm-numbers); font-size:clamp(16px,1.7vw,24px); }
+.crm-shell .brand-metric-alert strong { color:#ffaea7; }
+.crm-shell .brand-table-wrap,.crm-shell .brand-lane,.crm-shell .brand-insight-card,.crm-shell .brand-workflow-card { background:#20182b; }
+.crm-shell .brand-table th { background:#2a2137; color:#d7c7e9; }
+.crm-shell .brand-table tbody tr:nth-child(even) td { background:#d7a8ff07; }
+.crm-shell .brand-table tbody tr:hover td { background:#d7a8ff15; }
+.crm-shell .brand-avatar { background:#392842; color:#ffd0e5; }
+.crm-shell .brand-deal-tile { background:linear-gradient(130deg,#342941,#261f34); }
+.crm-shell .brand-tabs button.active { color:var(--crm-pink); border-bottom-color:var(--crm-pink); }
+.crm-shell .brand-button { background:var(--crm-pink); border-color:var(--crm-pink); color:#291422; }
+.crm-shell .brand-button:hover { background:#ffbad8; }
+.crm-shell .brand-currency,.crm-shell .brand-field select { background:#252035; }
+.crm-shell .brand-chart-track span { background:linear-gradient(90deg,var(--crm-violet),var(--crm-pink)); }
+@media(max-width:640px) {
+  .crm-shell .routine-time { font-size:11px !important; }
+  .crm-shell .brand-space h1 { font-size:clamp(29px,9vw,39px); }
+}
+
+</style>
 </head>
 <body>
 <div id="root"></div>
@@ -487,11 +600,11 @@ const AVATAR_IMG = "data:image/jpeg;base64," +
 
    The remaining named tints (lilac, sky, pink, peach, brown) survive because they carry meaning
    elsewhere: kanban columns (CONTENT_TINT), priority levels (PRIORITY_TINT), client states
-   (CLIENT_TINT). Tabs no longer use them for identity — every module accent is now `accent`. */
+   (CLIENT_TINT). The shell's page and navigation tints are scoped separately from those status colors. */
 const C = {
-  canvas: "#08080A", frame: "#08080A",
-  card: "rgba(22,22,26,0.55)", soft: "rgba(14,14,17,0.6)", dark: "#F2F2F4",
-  ink: "#F2F2F4", ink2: "rgba(242,242,244,0.72)",
+  canvas: "#100E16", frame: "#100E16",
+  card: "rgba(38,29,50,0.84)", soft: "rgba(27,21,38,0.78)", dark: "#F3EFF9",
+  ink: "#F3EFF9", ink2: "rgba(243,239,249,0.78)",
   /* the single theme accent */
   accent: "#E5484D", accentBg: "rgba(229,72,77,0.14)", accentLine: "rgba(229,72,77,0.42)",
   /* accents */
@@ -501,8 +614,8 @@ const C = {
   /* aliases used across modules */
   violet: "#7B67E0", teal: "#2FA37C", coral: "#E07B3E", amber: "#D69A00",
 };
-const MUT = "rgba(242,242,244,0.5)", FAINT = "rgba(242,242,244,0.3)";
-const FILL = "rgba(255,255,255,0.06)", FILL2 = "rgba(255,255,255,0.1)", LINE = "rgba(255,255,255,0.09)";
+const MUT = "rgba(232,220,249,0.66)", FAINT = "rgba(232,220,249,0.42)";
+const FILL = "rgba(255,255,255,0.06)", FILL2 = "rgba(255,255,255,0.1)", LINE = "rgba(223,200,255,0.15)";
 const AURAS = [C.lilac, C.mint, C.pink, C.sky, C.peach];
 const onTint = () => "#fff";
 
@@ -513,7 +626,7 @@ const cardSoft = { background: C.soft, border: `1px solid ${LINE}`, backdropFilt
 
 /* module identity: icon + accent + tile bg.
    `icon` names a custom drawn glyph in NAV_ICONS (see below) — the emoji field is gone, per the
-   redesign. Every accent is now the single theme red; `bg` follows. */
+   redesign. These defaults serve shared controls; the shell sets distinct page accents. */
 const MODULES = {
   overview:  { icon: "home",      label: "HOME",       accent: C.accent, bg: C.accentBg },
   mama:      { icon: "mama",      label: "MAMA",       accent: C.accent, bg: C.accentBg },
@@ -1254,7 +1367,7 @@ function Ring({ pct, tint, size = 66, thick = 8, label, sub }) {
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(28,28,34,0.08)" strokeWidth={thick} />
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={tint} strokeWidth={thick} strokeLinecap="round"
         strokeDasharray={c} strokeDashoffset={c * (1 - Math.min(1, pct))} transform={`rotate(-90 ${size / 2} ${size / 2})`} style={{ transition: "stroke-dashoffset 0.6s ease" }} />
-      {label !== undefined && <text x={size / 2} y={sub ? size / 2 - size * 0.09 : size / 2} textAnchor="middle" dominantBaseline="central" fill={C.ink} style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontSize: size * 0.24, fontWeight: 700 }}>{label}</text>}
+      {label !== undefined && <text x={size / 2} y={sub ? size / 2 - size * 0.09 : size / 2} textAnchor="middle" dominantBaseline="central" fill={C.ink} style={{ fontFamily: "var(--crm-body)", fontSize: size * 0.24, fontWeight: 700 }}>{label}</text>}
       {sub && <text x={size / 2} y={size / 2 + size * 0.17} textAnchor="middle" dominantBaseline="central" fill={MUT} style={{ fontSize: size * 0.11, letterSpacing: "0.06em" }}>{sub}</text>}
     </svg>
   );
@@ -1273,7 +1386,7 @@ function Donut({ segments, size = 150, thick = 20, centerTop, centerSub }) {
           strokeDasharray={`${dash} ${c - dash}`} strokeDashoffset={-off} transform={`rotate(-90 ${size / 2} ${size / 2})`} style={{ transition: "stroke-dasharray 0.5s ease" }} />;
         off += dash; return el;
       })}
-      {centerTop !== undefined && <text x={size / 2} y={centerSub ? size / 2 - size * 0.07 : size / 2} textAnchor="middle" dominantBaseline="central" fill={C.ink} style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontSize: size * 0.2, fontWeight: 700 }}>{centerTop}</text>}
+      {centerTop !== undefined && <text x={size / 2} y={centerSub ? size / 2 - size * 0.07 : size / 2} textAnchor="middle" dominantBaseline="central" fill={C.ink} style={{ fontFamily: "var(--crm-body)", fontSize: size * 0.2, fontWeight: 700 }}>{centerTop}</text>}
       {centerSub && <text x={size / 2} y={size / 2 + size * 0.15} textAnchor="middle" dominantBaseline="central" fill={MUT} style={{ fontSize: size * 0.075, letterSpacing: "0.08em", textTransform: "uppercase" }}>{centerSub}</text>}
     </svg>
   );
@@ -1285,7 +1398,7 @@ function Bars({ data, height = 130 }) {
     <div className="flex items-end justify-between gap-2" style={{ height }}>
       {data.map((d, i) => (
         <div key={i} className="flex flex-col items-center gap-1.5" style={{ flex: 1, height: "100%", justifyContent: "flex-end" }}>
-          <span style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontSize: 13, fontWeight: 700, color: d.value ? C.ink : FAINT }}>{d.value}</span>
+          <span style={{ fontFamily: "var(--crm-body)", fontSize: 13, fontWeight: 700, color: d.value ? C.ink : FAINT }}>{d.value}</span>
           <div style={{ width: "100%", maxWidth: 34, height: `${(d.value / max) * (height - 44)}px`, minHeight: 4, borderRadius: 8, background: d.color, transition: "height 0.5s ease" }} />
           <span style={{ fontSize: 10.5, color: MUT, textAlign: "center", lineHeight: 1.1 }}>{d.label}</span>
         </div>
@@ -4025,21 +4138,21 @@ if (mChanged) setMama((prev) => ({ ...prev, tasks: adminTasks, creators }));
   };
 
   if (!ally || !mama) {
-    return <div style={{ background: C.canvas, minHeight: "var(--crm-height)" }} className="flex items-center justify-center"><div style={{ color: MUT, fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" }}>Opening ALLY CRM…</div></div>;
+    return <div style={{ background: C.canvas, minHeight: "var(--crm-height)" }} className="flex items-center justify-center"><div style={{ color: MUT, fontFamily: "var(--crm-body)" }}>Opening ALLY CRM…</div></div>;
   }
 
   /* auth gate: if cloud sync is available (fbAuth loaded), don't render the app — or any locally
      cached data — until we actually know the sign-in state. Signed out (or still checking) shows a
      dedicated screen instead of ever flashing whatever's sitting in this browser's localStorage. */
   if (fbAuth && !authReady) {
-    return <div style={{ background: C.canvas, minHeight: "var(--crm-height)" }} className="flex items-center justify-center"><div style={{ color: MUT, fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" }}>Checking sign-in…</div></div>;
+    return <div style={{ background: C.canvas, minHeight: "var(--crm-height)" }} className="flex items-center justify-center"><div style={{ color: MUT, fontFamily: "var(--crm-body)" }}>Checking sign-in…</div></div>;
   }
   if (fbAuth && authReady && !user) {
     return (
       <div style={{ background: C.canvas, minHeight: "var(--crm-height)" }} className="flex items-center justify-center">
         <div className="flex flex-col items-center" style={{ ...card, borderRadius: 20, padding: "40px 36px", width: 340, textAlign: "center" }}>
           <div style={{ width: 148, height: 148, borderRadius: 28, overflow: "hidden", marginBottom: 20 }}><img src={AVATAR_IMG} alt="Ally Damon" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} /></div>
-          <div style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontWeight: 800, fontStyle: "italic", fontSize: 26, letterSpacing: "0.04em", color: "#E6090F", textTransform: "uppercase", marginBottom: 6 }}>ALLY CRM</div>
+          <div style={{ fontFamily: "var(--crm-body)", fontWeight: 800, fontStyle: "italic", fontSize: 26, letterSpacing: "0.04em", color: "#E6090F", textTransform: "uppercase", marginBottom: 6 }}>ALLY CRM</div>
           <div style={{ fontSize: 12.5, color: MUT, marginBottom: 24 }}>Sign in with Google to continue</div>
           <button onClick={signInGoogle} className="flex items-center justify-center gap-2 w-full" style={{ ...pillDark, padding: "11px 16px", fontSize: 14 }}>
             <CloudIcon size={15} /> Sign in with Google
@@ -4087,7 +4200,7 @@ if (mChanged) setMama((prev) => ({ ...prev, tasks: adminTasks, creators }));
   const mod = MODULES[tab];
 
   return (
-    <div style={{ background: C.canvas, height: "var(--crm-height)", overflow: "hidden", color: C.ink }}>
+    <div className="crm-shell" data-tab={tab} style={{ height: "var(--crm-height)", overflow: "hidden", color: C.ink }}>
       <style>{`
         * { box-sizing: border-box; }
         html, body { background: ${C.canvas}; }
@@ -4265,7 +4378,7 @@ if (mChanged) setMama((prev) => ({ ...prev, tasks: adminTasks, creators }));
         }
       `}</style>
 
-      <div className="flex" style={{ height: "100%", fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", color: C.ink }}>
+      <div className="flex" style={{ height: "100%", fontFamily: "var(--crm-body)", color: C.ink }}>
 
         {/* ===== main column — full width now that the sidebar is gone. The bottom strip is a
             sibling of the scroll area, not an overlay, so page content can never sit under it. ===== */}
@@ -4276,9 +4389,9 @@ if (mChanged) setMama((prev) => ({ ...prev, tasks: adminTasks, creators }));
                 navigate, so a second, competing navigation control was just noise. `back` and the
                 `history` stack are kept — navigateToTask still pushes onto them when a dashboard
                 card jumps you into a pillar, and browser-level back should hook into that later. */}
-            <div style={{ width: 6, height: 30, borderRadius: 3, background: mod.accent, flexShrink: 0 }} />
+            <div style={{ width: 6, height: 30, borderRadius: 3, background: "var(--page-accent)", flexShrink: 0 }} />
             <div style={{ minWidth: 0 }}>
-              <div className="page-title" style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontWeight: 700, fontSize: 21, lineHeight: 1.1, letterSpacing: "-0.01em" }}>{mod.label}</div>
+              <div className="page-title" style={{ fontFamily: "var(--crm-body)", fontWeight: 700, fontSize: 21, lineHeight: 1.1, letterSpacing: "-0.01em" }}>{mod.label}</div>
               <div className="page-subtitle" style={{ fontSize: 10.5, color: MUT }}><span style={{ color: profile.id === "work" ? C.amber : C.lilac, fontWeight: 700, letterSpacing: "0.08em" }}>{modeLabel}</span> · {new Date().toLocaleDateString("en-ZA", { weekday: "long", day: "numeric", month: "long" })}</div>
             </div>
             <div className="flex-1" />
@@ -4353,12 +4466,12 @@ if (mChanged) setMama((prev) => ({ ...prev, tasks: adminTasks, creators }));
               const compactLabel = { brandContent: "BRANDS", musicContent: "MUSIC", trialReels: "TRIALS", insights: "INSIGHTS" }[t];
               const Glyph = NAV_ICONS[info.icon];
               return (
-                <button key={t} className={`navbtn${isHome ? " navbtn-home" : ""}`} onClick={() => (t === "mama" ? goMamaCreators() : go(t))} title={info.label} aria-label={info.label} aria-current={on ? "page" : undefined}
+                <button key={t} data-nav-tab={t} className={`navbtn${isHome ? " navbtn-home" : ""}`} onClick={() => (t === "mama" ? goMamaCreators() : go(t))} title={info.label} aria-label={info.label} aria-current={on ? "page" : undefined}
                   style={{ width: isHome ? (roomy ? 96 : 84) : (roomy ? 92 : 76), padding: isHome ? "8px 0 6px" : "7px 0 6px", borderRadius: 14, cursor: "pointer", position: "relative",
                     display: "flex", flexDirection: "column", alignItems: "center", gap: 4, fontFamily: "inherit",
                     border: `1px solid ${on ? (isHome ? C.accentLine : LINE) : "transparent"}`,
                     background: on ? (isHome ? C.accentBg : "rgba(255,255,255,0.07)") : "transparent" }}>
-                  <Glyph className="navbtn-glyph" size={isHome ? 25 : 21} color={on ? (isHome ? C.accent : C.ink) : MUT} strokeWidth={on ? 2.2 : 1.8} style={{ transition: "color 0.15s" }} />
+                  <Glyph className="navbtn-glyph" size={isHome ? 25 : 21} color={on ? "var(--nav-accent)" : MUT} strokeWidth={on ? 2.2 : 1.8} style={{ transition: "color 0.15s" }} />
                   <span className="navbtn-label" style={{ fontWeight: 700, fontSize: isHome ? 9.5 : 9, letterSpacing: "0.08em", whiteSpace: "nowrap", color: on ? (isHome ? C.accent : C.ink) : MUT }}>
                     <span className={compactLabel ? "navbtn-label-full" : undefined}>{info.label}</span>
                     {compactLabel && <span className="navbtn-label-compact">{compactLabel}</span>}
@@ -4676,11 +4789,11 @@ function TodayRoutine() {
   const weekday = now.getDay() !== 0 && now.getDay() !== 6;
   const blocks = TODAY_ROUTINE.filter((b) => !b.weekdaysOnly || weekday);
   return (
-    <section aria-label="Today's routine" style={{ ...card, border: "1px solid rgba(255,255,255,0.20)", background: "linear-gradient(145deg, #1F202B 0%, #111116 100%)", borderRadius: 18, padding: 16, marginBottom: 22 }}>
+    <section className="routine-card" aria-label="Today's routine" style={{ ...card, border: "1px solid rgba(255,255,255,0.20)", background: "linear-gradient(145deg, #1F202B 0%, #111116 100%)", borderRadius: 18, padding: 16, marginBottom: 22 }}>
       <div className="flex items-center justify-between gap-3" style={{ marginBottom: 14 }}>
         <div>
           <div style={{ color: "#FACC15", fontSize: 10, letterSpacing: "0.14em", fontWeight: 800, marginBottom: 4 }}>DAILY GUIDE</div>
-          <h1 style={{ fontSize: 23, lineHeight: 1.18, fontWeight: 800, color: "#FFFFFF", margin: 0 }}>Today's routine</h1>
+          <h1 className="routine-heading" style={{ fontSize: 23, lineHeight: 1.18, fontWeight: 800, color: "#FFFFFF", margin: 0 }}>Today's routine</h1>
           <div style={{ fontSize: 12, color: "#B8B8C5", marginTop: 5 }}>{now.toLocaleDateString("en-ZA", { weekday: "long", day: "numeric", month: "long" })}</div>
         </div>
         <span style={{ flexShrink: 0, color: "#E3E3EB", border: "1px solid rgba(255,255,255,0.28)", padding: "6px 9px", fontSize: 10, fontWeight: 700, borderRadius: 999 }}>1 DAY</span>
@@ -4689,8 +4802,8 @@ function TodayRoutine() {
         {blocks.map((b) => {
           const isNow = minute >= b.start && minute < b.end;
           return (
-            <div key={b.key} style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 47, padding: "10px 12px", borderRadius: 11, background: b.color, color: "#101014", boxShadow: isNow ? "0 0 0 3px #FFFFFF, 0 0 20px rgba(255,255,255,0.18)" : "none" }}>
-              <span style={{ width: 99, flexShrink: 0, fontSize: 12, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>{b.time}</span>
+            <div key={b.key} className="routine-row" style={{ "--routine-tint": b.color, display: "flex", alignItems: "center", gap: 12, minHeight: 47, padding: "10px 12px", borderRadius: 11, background: b.color, color: "#101014", boxShadow: isNow ? "0 0 0 3px #FFFFFF, 0 0 20px rgba(255,255,255,0.18)" : "none" }}>
+              <span className="routine-time" style={{ width: 99, flexShrink: 0, fontSize: 12, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>{b.time}</span>
               <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 750, lineHeight: 1.3 }}>{b.title}</span>
               {isNow && <span style={{ flexShrink: 0, borderRadius: 99, background: "#101014", color: "#FFFFFF", fontSize: 9, fontWeight: 800, padding: "4px 6px" }}>NOW</span>}
             </div>
@@ -4770,7 +4883,7 @@ const onSetStatus = ({ id, pipe, from }, status) => {
 return (
 <section>
 <div style={{ marginBottom: 16 }}>
-<h1 className="page-h1" style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontWeight: 700 }}>{onlyPillar ? (onlyPillar === "lifeAdmin" ? "Life Admin" : onlyPillar === "brandContent" ? BRAND_DEALS_MOD.label : onlyPillar === "music" ? MUSIC_CONTENT_MOD.label : MODULES[onlyPillar].label) : profile && profile.id === "personal" ? "Creative priorities" : "Priorities right now"}</h1>
+<h1 className="page-h1" style={{ fontFamily: "var(--crm-body)", fontWeight: 700 }}>{onlyPillar ? (onlyPillar === "lifeAdmin" ? "Life Admin" : onlyPillar === "brandContent" ? BRAND_DEALS_MOD.label : onlyPillar === "music" ? MUSIC_CONTENT_MOD.label : MODULES[onlyPillar].label) : profile && profile.id === "personal" ? "Creative priorities" : "Priorities right now"}</h1>
 </div>
 
 {/* ALL FOUR PILLARS ON ONE ROW, deliberately a fixed 4-up rather than auto-fit.
@@ -4986,9 +5099,9 @@ return (
 <div onClick={() => onNavigate && onNavigate({ navTab: "content", navSub })} className="rounded-2xl p-4 pillar-card" style={{ ...card, borderRadius: 16, borderLeft: "4px solid " + mod.accent, cursor: "pointer" }}>
 <div className="flex items-center justify-between mb-3">
 <div className="flex items-center gap-2 min-w-0">
-<span style={{ width: 28, height: 28, borderRadius: 99, background: mod.accent, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontWeight: 700, fontSize: 14, flexShrink: 0 }}>{rank}</span>
+<span style={{ width: 28, height: 28, borderRadius: 99, background: mod.accent, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "var(--crm-body)", fontWeight: 700, fontSize: 14, flexShrink: 0 }}>{rank}</span>
 {(() => { const G = NAV_ICONS[mod.icon]; return G ? <G size={17} color={MUT} strokeWidth={1.9} style={{ flexShrink: 0 }} /> : null; })()}
-<span style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontWeight: 700, fontSize: 16, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{mod.label}</span>
+<span style={{ fontFamily: "var(--crm-body)", fontWeight: 700, fontSize: 16, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{mod.label}</span>
 </div>
 <ArrowUpRight size={16} color={MUT} />
 </div>
@@ -5005,7 +5118,7 @@ return (
 <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(4, 1fr)" }}>
 {pipelineCols.map((c) => (
 <div key={c} className="rounded-lg py-2 text-center" style={{ background: C.soft, border: "1px solid " + LINE }}>
-<div style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontWeight: 700, fontSize: 19, color: CONTENT_TINT[c] }}>{counts[c]}</div>
+<div style={{ fontFamily: "var(--crm-body)", fontWeight: 700, fontSize: 19, color: CONTENT_TINT[c] }}>{counts[c]}</div>
 <div style={{ fontSize: 9.5, letterSpacing: "0.04em", textTransform: "uppercase", color: MUT, marginTop: 2 }}>{c}</div>
 </div>
 ))}
@@ -5068,9 +5181,9 @@ function PriorityPillarCard({ pillarKey, tasks, go, rank, onDropPriority, pct, o
     <div onClick={() => go(pillarKey)} className="rounded-2xl p-4 pillar-card" style={{ ...card, borderRadius: 16, borderLeft: `4px solid ${mod.accent}`, cursor: "pointer" }}>
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2 min-w-0">
-          <span style={{ width: 28, height: 28, borderRadius: 99, background: mod.accent, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontWeight: 700, fontSize: 14, flexShrink: 0 }}>{rank}</span>
+          <span style={{ width: 28, height: 28, borderRadius: 99, background: mod.accent, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "var(--crm-body)", fontWeight: 700, fontSize: 14, flexShrink: 0 }}>{rank}</span>
           {(() => { const G = NAV_ICONS[mod.icon]; return G ? <G size={17} color={MUT} strokeWidth={1.9} style={{ flexShrink: 0 }} /> : null; })()}
-          <span style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontWeight: 700, fontSize: 16, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{mod.label}</span>
+          <span style={{ fontFamily: "var(--crm-body)", fontWeight: 700, fontSize: 16, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{mod.label}</span>
         </div>
         <ArrowUpRight size={16} color={MUT} />
       </div>
@@ -5493,8 +5606,8 @@ function ScriptBox({ value, isHtml, open, onFocus, onChange, onToggle, big, plac
     document.execCommand("insertHTML", false, insert);
     commit();
   };
-  const miniBtn = { background: "rgba(255,255,255,0.06)", border: `1px solid ${LINE}`, color: C.ink, width: 22, height: 22, borderRadius: 6, cursor: "pointer", fontSize: 11, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" };
-  const miniSelect = { background: "rgba(255,255,255,0.06)", border: `1px solid ${LINE}`, color: C.ink, borderRadius: 6, fontSize: 10.5, fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", padding: "2px 4px" };
+  const miniBtn = { background: "rgba(255,255,255,0.06)", border: `1px solid ${LINE}`, color: C.ink, width: 22, height: 22, borderRadius: 6, cursor: "pointer", fontSize: 11, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "var(--crm-body)" };
+  const miniSelect = { background: "rgba(255,255,255,0.06)", border: `1px solid ${LINE}`, color: C.ink, borderRadius: 6, fontSize: 10.5, fontFamily: "var(--crm-body)", padding: "2px 4px" };
 
   return (
     <div className="mt-1.5">
@@ -5561,8 +5674,8 @@ return (
   const pipelineKey = pipeline;
   const stage = stageByPipeline[pipelineKey] || "Ideas";
   return <>
-    <nav className="flex gap-2 mb-4 flex-wrap" style={{ justifyContent: "flex-start" }}>
-      {CONTENT_STAGES.map((stageId) => <button key={stageId} onClick={() => setStageByPipeline((s) => ({ ...s, [pipelineKey]: stageId }))} className="rounded-full px-3 py-1.5" style={{ background: stage === stageId ? CONTENT_TINT[stageId] || C.dark : C.card, border: `1px solid ${stage === stageId ? CONTENT_TINT[stageId] || C.dark : LINE}`, color: stage === stageId ? "#fff" : C.ink, cursor: "pointer", fontSize: 12, fontWeight: stage === stageId ? 700 : 500, fontFamily: "inherit" }}>{stageId === "Ideas" ? (pipelineKey === "brandContent" ? "Lead" : "Idea") : stageId === "Ready to Post" ? "To post" : stageId === "Posted" ? "Posted" : stageId}</button>)}
+    <nav className="content-stage-nav flex gap-2 mb-4 flex-wrap" aria-label="Content stage" style={{ justifyContent: "flex-start" }}>
+      {CONTENT_STAGES.map((stageId) => <button key={stageId} data-stage={stageId} aria-pressed={stage===stageId} onClick={() => setStageByPipeline((s) => ({ ...s, [pipelineKey]: stageId }))} className="rounded-full px-3 py-1.5" style={{ background: stage === stageId ? CONTENT_TINT[stageId] || C.dark : C.card, border: `1px solid ${stage === stageId ? CONTENT_TINT[stageId] || C.dark : LINE}`, color: stage === stageId ? "#fff" : C.ink, cursor: "pointer", fontSize: 12, fontWeight: stage === stageId ? 700 : 500, fontFamily: "inherit" }}>{stageId === "Ideas" ? (pipelineKey === "brandContent" ? "Lead" : "Idea") : stageId === "Ready to Post" ? "To post" : stageId === "Posted" ? "Posted" : stageId}</button>)}
     </nav>
     <ContentPipeline key={pipelineKey} data={data} setData={setData} q={q} pipelineKey={pipelineKey} heading={pipelineKey === "brandContent" ? "Brand Deals" : pipelineKey === "musicContent" ? "Music" : null} activeStage={stage} onContentSchedule={onContentSchedule} />
   </>;
@@ -5692,7 +5805,7 @@ function ContentPipeline({ data, setData, q, pipelineKey, heading, focusId = nul
           The since-post runway clock is only meaningful for the personal content cadence, so it is
           hidden on the Brand Deals board. */}
       {pipelineKey !== "brandContent" && (
-      <div className="flex items-center gap-5 flex-wrap mb-4" style={{ ...card, borderRadius: 16, padding: "18px 22px" }}>
+      <div className="content-summary flex items-center gap-5 flex-wrap mb-4" style={{ ...card, borderRadius: 16, padding: "18px 22px" }}>
         <RingDark value={h.since === null ? 0 : Math.min(h.since, content.cadence)} max={content.cadence} label={h.since === null ? "—" : `${h.since}d`} tint={h.tint} size={74} />
         <div className="flex-1" style={{ minWidth: 220 }}>
           <div style={{ fontSize: 15, fontWeight: 500, color: h.tint }}>{h.msg}</div>
@@ -5781,7 +5894,7 @@ function ContentPipeline({ data, setData, q, pipelineKey, heading, focusId = nul
       {activeStage === "Ready to Post" && scheduled.length > 0 && (
         <div className="rounded-2xl mb-4" style={{ ...card, borderRadius: 12, padding: 16 }}>
           <div className="flex items-center gap-2 mb-2.5">
-            <span style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontWeight: 700, fontSize: 12.5, letterSpacing: "0.05em", textTransform: "uppercase", color: C.sky }}>Upcoming content</span>
+            <span style={{ fontFamily: "var(--crm-body)", fontWeight: 700, fontSize: 12.5, letterSpacing: "0.05em", textTransform: "uppercase", color: C.sky }}>Upcoming content</span>
           </div>
           <div className="flex flex-col gap-2">
             {scheduled.map((i) => (
@@ -5800,10 +5913,10 @@ function ContentPipeline({ data, setData, q, pipelineKey, heading, focusId = nul
           if (ql) cItems = cItems.filter((i) => i.title.toLowerCase().includes(ql));
           const setColumnCards = (open) => setOpenDesc((o) => ({ ...o, ...Object.fromEntries(cItems.map((i) => [i.id, open])) }));
           return (
-            <div key={col} style={{ background: C.canvas, padding: 16, display: "flex", flexDirection: "column", gap: 9, transition: "background 120ms ease" }}>
+            <div key={col} className="content-lane" style={{ background: C.canvas, padding: 16, display: "flex", flexDirection: "column", gap: 9, transition: "background 120ms ease" }}>
               <div className="flex items-center justify-between px-0.5" style={{ paddingBottom: 9, borderBottom: `1px solid ${LINE}`, marginBottom: 2 }}>
-                <span style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontWeight: 700, fontSize: 12.5, letterSpacing: "0.05em", textTransform: "uppercase", color: CONTENT_TINT[col] }}>{pipelineKey === "brandContent" && col === "Ideas" ? "Lead" : col}</span>
-                <span className="flex items-center gap-1"><span style={{ fontSize: 12.5, color: MUT }}>{cItems.length}</span><button onClick={() => setColumnCards(true)} style={{ ...iconBtn, padding: "2px 4px", fontSize: 10 }} title="Expand all cards">Expand all</button><button onClick={() => setColumnCards(false)} style={{ ...iconBtn, padding: "2px 4px", fontSize: 10 }} title="Collapse all cards">Collapse all</button></span>
+                <span className="content-stage-label" style={{ fontFamily: "var(--crm-body)", fontWeight: 700, fontSize: 12.5, letterSpacing: "0.05em", textTransform: "uppercase", color: CONTENT_TINT[col] }}>{pipelineKey === "brandContent" && col === "Ideas" ? "Lead" : col}</span>
+                <span className="flex items-center gap-1"><span className="content-stage-count" style={{ fontSize: 12.5, color: MUT }}>{cItems.length}</span><button onClick={() => setColumnCards(true)} style={{ ...iconBtn, padding: "2px 4px", fontSize: 10 }} title="Expand all cards">Expand all</button><button onClick={() => setColumnCards(false)} style={{ ...iconBtn, padding: "2px 4px", fontSize: 10 }} title="Collapse all cards">Collapse all</button></span>
               </div>
               {(() => {
                 const renderCard = (i) => {
@@ -5819,7 +5932,7 @@ function ContentPipeline({ data, setData, q, pipelineKey, heading, focusId = nul
                   };
 
                   return (
-                  <div key={i.id} data-nav-id={i.id} onClick={toggleDesc} className="rounded-lg" style={{ cursor: "pointer", background: "rgba(255,255,255,0.035)", border: `1px solid ${LINE}`, borderLeft: `2px solid ${CONTENT_TINT[col]}`, borderRadius: 10, padding: "11px 13px" }}>
+                  <div key={i.id} data-nav-id={i.id} onClick={toggleDesc} className="content-skit rounded-lg" style={{ cursor: "pointer", background: "rgba(255,255,255,0.035)", border: `1px solid ${LINE}`, borderLeft: `2px solid ${CONTENT_TINT[col]}`, borderRadius: 10, padding: "11px 13px" }}>
                     <InlineEdit value={i.title} onChange={(v) => updateItem(i.id, { title: v })} strong bubbleClicks />{livePost(i) && <span title={"Posts on " + i.scheduledFor} style={{ marginLeft: 6, fontSize: 12 }}>📅</span>}<button onClick={(e) => { e.stopPropagation(); setExpandedId(i.id); }} style={{ ...iconBtn, padding: 2, marginLeft: 6 }} aria-label="Expand description" title="Expand description to full screen">⤢</button>
                     <ScriptBox value={i.desc || ""} isHtml={!!i.descHtml} open={descOpen} onFocus={() => openIfNot(i.id)} onChange={(v) => updateItem(i.id, { desc: v, descHtml: true })} onToggle={toggleDesc} />
                     <TaskAttachments taskId={i.id} attachments={i.attachments} onAdd={(file) => setData((d) => ({ ...d, [pipelineKey]: { ...d[pipelineKey], items: d[pipelineKey].items.map((item) => item.id === i.id ? { ...item, attachments: [...(item.attachments || []), file] } : item) } }))} onRemove={(id) => setData((d) => ({ ...d, [pipelineKey]: { ...d[pipelineKey], items: d[pipelineKey].items.map((item) => item.id === i.id ? { ...item, attachments: (item.attachments || []).filter((file) => file.id !== id) } : item) } }))} />
@@ -5924,7 +6037,7 @@ function RingDark({ value, max, label, tint, size = 100 }) {
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`${label} since post`} style={{ position: "relative" }}>
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="9" />
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={tint} strokeWidth="9" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - pct)} transform={`rotate(-90 ${size / 2} ${size / 2})`} style={{ transition: "stroke-dashoffset 0.6s ease" }} />
-        <text x={size / 2} y={size / 2} textAnchor="middle" dominantBaseline="central" fill="#fff" style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontSize: size * 0.26, fontWeight: 700 }}>{label}</text>
+        <text x={size / 2} y={size / 2} textAnchor="middle" dominantBaseline="central" fill="#fff" style={{ fontFamily: "var(--crm-body)", fontSize: size * 0.26, fontWeight: 700 }}>{label}</text>
       </svg>
       <span style={{ fontSize: 9, letterSpacing: "0.06em", color: "rgba(255,255,255,0.55)", whiteSpace: "nowrap" }}>SINCE POST</span>
     </div>
@@ -5967,7 +6080,7 @@ function SongModule({ data, setData }) {
           <div key={s.id} className="flex gap-4" style={{ opacity: isLocked ? 0.7 : 1 }}>
             <div className="flex flex-col items-center" style={{ width: 36, flexShrink: 0 }}>
               <button onClick={() => toggleStage(i)} aria-label={isDone ? "Mark not done" : "Mark done"} title={isLocked ? "Out of order — click to mark done anyway and skip ahead" : isDone ? "Mark not done" : "Mark done"}
-                style={{ width: 34, height: 34, borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", background: isDone ? C.mint : isCurrent ? `${tint}22` : C.card, border: `1px solid ${isDone ? C.mint : isCurrent ? tint : LINE}`, fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontSize: 13, fontWeight: 600, color: isDone ? "#fff" : isCurrent ? tint : MUT }}>
+                style={{ width: 34, height: 34, borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", background: isDone ? C.mint : isCurrent ? `${tint}22` : C.card, border: `1px solid ${isDone ? C.mint : isCurrent ? tint : LINE}`, fontFamily: "var(--crm-body)", fontSize: 13, fontWeight: 600, color: isDone ? "#fff" : isCurrent ? tint : MUT }}>
                 {isDone ? <Check size={16} strokeWidth={3} /> : isLocked ? <Lock size={14} /> : i + 1}
               </button>
               {i < song.stages.length - 1 && <div style={{ width: 2, flex: 1, minHeight: 22, background: isDone ? `${C.mint}66` : LINE }} />}
@@ -6049,7 +6162,7 @@ function UnlocksModule({ data, setData }) {
             <div key={pl.id} className="rounded-2xl p-4" style={{ ...card, borderRadius: 18, borderTop: `2px solid ${pl.accent}` }}>
               <div className="flex items-center gap-2 mb-1">
                 <span style={{ fontSize: 20 }}>{pl.emoji}</span>
-                <div className="flex-1"><span style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontWeight: 600, fontSize: 16 }}>{pl.name}</span></div>
+                <div className="flex-1"><span style={{ fontFamily: "var(--crm-body)", fontWeight: 600, fontSize: 16 }}>{pl.name}</span></div>
                 <span style={{ fontSize: 11, color: MUT }}>{live}/{pl.benefits.length} live</span>
               </div>
               <p style={{ fontSize: 12, color: MUT, margin: "0 0 12px", lineHeight: 1.45 }}>{pl.role}</p>
@@ -6102,7 +6215,7 @@ function UnlocksModule({ data, setData }) {
             <div key={ch.id} className="rounded-2xl p-4" style={{ ...card, borderRadius: 18 }}>
               <div className="flex items-center gap-3 mb-3">
                 <Ring pct={ch.nodes.length ? done / ch.nodes.length : 0} tint={tint} size={50} thick={6} label={`${done}`} />
-                <div className="flex-1"><span style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontWeight: 600, fontSize: 15 }}>{ch.name}</span><div style={{ fontSize: 12, color: MUT }}>{done}/{ch.nodes.length} done</div></div>
+                <div className="flex-1"><span style={{ fontFamily: "var(--crm-body)", fontWeight: 600, fontSize: 15 }}>{ch.name}</span><div style={{ fontSize: 12, color: MUT }}>{done}/{ch.nodes.length} done</div></div>
               </div>
               <div className="flex flex-col">
                 {ch.nodes.map((n, i) => (
@@ -6364,7 +6477,7 @@ function FurnishingModule({ data, setData, q }) {
           if (query && !items.length) return null;
           return <div key={room.key} className="rounded-2xl" style={{ ...card, borderRadius: 18, overflow: "hidden", borderLeft: `4px solid ${room.tint}` }}>
             <button onClick={() => setOpenRooms((current) => ({ ...current, [room.key]: !current[room.key] }))} className="w-full text-left px-5 py-4 flex items-center justify-between gap-3" style={{ cursor: "pointer", fontFamily: "inherit", background: "transparent", border: 0, color: C.ink }}>
-              <div><div style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontSize: 17, fontWeight: 700 }}>{room.label}</div><div style={{ fontSize: 12, color: MUT, marginTop: 3 }}>{items.filter((item) => item.status === "Decided").length} decided · {items.filter((item) => item.status === "Shortlisted").length} shortlisted · {items.length} items</div></div>
+              <div><div style={{ fontFamily: "var(--crm-body)", fontSize: 17, fontWeight: 700 }}>{room.label}</div><div style={{ fontSize: 12, color: MUT, marginTop: 3 }}>{items.filter((item) => item.status === "Decided").length} decided · {items.filter((item) => item.status === "Shortlisted").length} shortlisted · {items.length} items</div></div>
               {open ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
             </button>
             {open && <div className="px-5 pb-5 flex flex-col gap-3">
@@ -6415,7 +6528,7 @@ function ApartmentModule({ data, setData, unlocked, go, q }) {
         <SectionHead title="8 Kingsbury · furnishing" sub="Locked until you move in. It opens automatically when the Move-in step is done." />
         <div className="rounded-2xl p-8 text-center" style={{ ...card, borderRadius: 20, maxWidth: 560, margin: "0 auto" }}>
           <div style={{ fontSize: 40, marginBottom: 8 }}>🛋️🔒</div>
-          <h3 style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontWeight: 600, fontSize: 19, margin: "0 0 6px" }}>Furnishing opens after move-in</h3>
+          <h3 style={{ fontFamily: "var(--crm-body)", fontWeight: 600, fontSize: 19, margin: "0 0 6px" }}>Furnishing opens after move-in</h3>
           <p style={{ fontSize: 13.5, color: MUT, margin: "0 auto 16px", maxWidth: 380, lineHeight: 1.5 }}>The {fmtR(budgetTotal)} plan and all {items.length} items are ready. This unlocks the moment you tick Move in on the Apartment chain.</p>
           <div className="rounded-xl p-4 text-left" style={{ ...cardSoft, borderRadius: 14, maxWidth: 420, margin: "0 auto 16px" }}>
             <div className="flex items-center justify-between mb-2"><span style={{ fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", color: MUT }}>Apartment chain</span><span style={{ fontSize: 12, color: C.yellow }}>{done}/{nodes.length}</span></div>
@@ -6448,7 +6561,7 @@ function ApartmentModule({ data, setData, unlocked, go, q }) {
       <div className="rounded-2xl p-7 mb-7 flex items-center gap-7 flex-wrap" style={{ ...card, borderRadius: 20 }}>
         <Ring pct={budgetTotal ? spent / budgetTotal : 0} tint={over ? C.rose : C.mint} size={100} thick={12} label={`${Math.round((budgetTotal ? spent / budgetTotal : 0) * 100)}%`} />
         <div className="flex-1" style={{ minWidth: 240 }}>
-          <div style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontSize: 32, fontWeight: 700, color: over ? C.rose : C.ink }}>{fmtR(spent)} <span style={{ fontSize: 15, color: MUT, fontWeight: 400 }}>of {fmtR(budgetTotal)} plan</span></div>
+          <div style={{ fontFamily: "var(--crm-body)", fontSize: 32, fontWeight: 700, color: over ? C.rose : C.ink }}>{fmtR(spent)} <span style={{ fontSize: 15, color: MUT, fontWeight: 400 }}>of {fmtR(budgetTotal)} plan</span></div>
           <div style={{ fontSize: 14.5, color: C.mint, marginBottom: 8 }}>{boughtCount}/{items.length} items bought</div>
           <Bar pct={budgetTotal ? spent / budgetTotal : 0} tint={over ? C.rose : C.mint} />
           <div style={{ fontSize: 12.5, color: FAINT, marginTop: 10 }}>Tiers: budget ~R26k · medium R38-45k · high R55-65k</div>
@@ -7245,7 +7358,7 @@ function AITaskProjects({ data, setData, mama, setMama, q }) {
             const n = counts[c];
             return (
               <div key={c} className="rounded-xl px-3 py-2.5" style={{ background: n ? `${tint}14` : FILL, border: `1px solid ${n ? tint : LINE}`, borderRadius: 14 }}>
-                <div style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontWeight: 700, fontSize: 28, lineHeight: 1, color: n ? tint : FAINT }}>{n}</div>
+                <div style={{ fontFamily: "var(--crm-body)", fontWeight: 700, fontSize: 28, lineHeight: 1, color: n ? tint : FAINT }}>{n}</div>
                 <div style={{ fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", color: MUT, marginTop: 5 }}>{ADMIN_COL_LABEL[c]}</div>
               </div>
             );
@@ -7493,7 +7606,7 @@ function MamaTaskDashboard({ data, setData, setSub, navigateToTask, completeTask
   return (
     <section>
       <div style={{ marginBottom: 20 }}>
-        <h1 style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontWeight: 700, fontSize: "clamp(24px,4vw,32px)", margin: 0, letterSpacing: "-0.02em" }}>Mama task dashboard 🎯</h1>
+        <h1 style={{ fontFamily: "var(--crm-body)", fontWeight: 700, fontSize: "clamp(24px,4vw,32px)", margin: 0, letterSpacing: "-0.02em" }}>Mama task dashboard 🎯</h1>
       </div>
       <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))" }}>
         {ranked.map((b) => (
@@ -7523,9 +7636,9 @@ function MamaTaskRing({ label, emoji, accent, tasks, rank, pct, onNavigate, onDr
     <div onClick={onNavigate} className="rounded-2xl p-5" style={{ ...card, borderRadius: 18, borderLeft: `4px solid ${accent}`, cursor: "pointer" }}>
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2 min-w-0">
-          <span style={{ width: 28, height: 28, borderRadius: 99, background: accent, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontWeight: 700, fontSize: 14, flexShrink: 0 }}>{rank}</span>
+          <span style={{ width: 28, height: 28, borderRadius: 99, background: accent, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "var(--crm-body)", fontWeight: 700, fontSize: 14, flexShrink: 0 }}>{rank}</span>
           <span style={{ fontSize: 17, flexShrink: 0 }}>{emoji}</span>
-          <span style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontWeight: 700, fontSize: 16, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>
+          <span style={{ fontFamily: "var(--crm-body)", fontWeight: 700, fontSize: 16, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>
         </div>
         <ArrowUpRight size={16} color={MUT} />
       </div>
@@ -7610,7 +7723,7 @@ function CreatorDetailPage({ c, onUpdate, onRemove }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="rounded-2xl p-4 flex items-start gap-3" style={{ ...card, borderRadius: 18, borderTop: `2px solid ${aura}` }}>
-        <div style={{ width: 48, height: 48, borderRadius: 16, flexShrink: 0, background: aura, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontWeight: 600, fontSize: 17, color: "#fff" }}>{c.name.split(" ").map((w) => w[0]).slice(0, 2).join("")}</div>
+        <div style={{ width: 48, height: 48, borderRadius: 16, flexShrink: 0, background: aura, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "var(--crm-body)", fontWeight: 600, fontSize: 17, color: "#fff" }}>{c.name.split(" ").map((w) => w[0]).slice(0, 2).join("")}</div>
         <div className="flex-1 min-w-0">
           <InlineEdit value={c.name} onChange={(v) => onUpdate({ name: v })} strong />
           <InlineEdit value={c.niche} onChange={(v) => onUpdate({ niche: v })} placeholder="Niche / platform" dim />
@@ -7732,7 +7845,7 @@ function AdminTasks({ data, setData, ally, setAlly }) {
             const n = counts[c];
             return (
               <div key={c} className="rounded-xl px-3 py-2.5" style={{ background: n ? `${tint}14` : FILL, border: `1px solid ${n ? tint : LINE}`, borderRadius: 14 }}>
-                <div style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontWeight: 700, fontSize: 28, lineHeight: 1, color: n ? tint : FAINT }}>{n}</div>
+                <div style={{ fontFamily: "var(--crm-body)", fontWeight: 700, fontSize: 28, lineHeight: 1, color: n ? tint : FAINT }}>{n}</div>
                 <div style={{ fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", color: MUT, marginTop: 5 }}>{ADMIN_COL_LABEL[c]}</div>
               </div>
             );
@@ -7772,7 +7885,7 @@ function AdminTasks({ data, setData, ally, setAlly }) {
           const tint = ADMIN_COL_TINT[col];
           return (
             <div key={col} className="rounded-2xl p-3" onDragOver={(e) => { if (!Array.from(e.dataTransfer.types).includes(ADMIN_TASK_MIME)) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; }} onDrop={(e) => { e.preventDefault(); const id = e.dataTransfer.getData(ADMIN_TASK_MIME); if (id) moveToColumn(id, col); }} style={{ ...cardSoft, borderRadius: 16 }}>
-              <div className="flex items-center justify-between mb-3 px-1"><span style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontWeight: 600, fontSize: 12, letterSpacing: "0.04em", textTransform: "uppercase", color: tint }}>{ADMIN_COL_LABEL[col]}</span><span style={{ fontSize: 12, color: MUT }}>{items.length}</span></div>
+              <div className="flex items-center justify-between mb-3 px-1"><span style={{ fontFamily: "var(--crm-body)", fontWeight: 600, fontSize: 12, letterSpacing: "0.04em", textTransform: "uppercase", color: tint }}>{ADMIN_COL_LABEL[col]}</span><span style={{ fontSize: 12, color: MUT }}>{items.length}</span></div>
               <div className="flex flex-col gap-2">
                 {items.map((t) => <TaskCard key={t.id} t={t} onUpdate={(p) => update(t.id, p)} onRemove={() => remove(t.id)} moveOptions={moveOptions} onMove={moveTask} />)}
                 {items.length === 0 && <div className="rounded-xl p-3 text-center" style={{ border: `1px dashed ${LINE}`, fontSize: 12, color: FAINT, borderRadius: 12 }}>Empty</div>}
@@ -7972,17 +8085,17 @@ function TaskAttachments({ taskId, attachments = [], onAdd, onRemove, userEmail 
 }
 
 /* ================= shared ================= */
-const inputStyle = { background: "rgba(255,255,255,0.05)", border: `1px solid ${LINE}`, color: C.ink, fontSize: 13.5, fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" };
-const darkInput = { background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.14)", color: "#fff", fontSize: 13.5, fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" };
-const iconBtn = { background: "transparent", border: "none", color: MUT, cursor: "pointer", padding: 4, borderRadius: 6, fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" };
-const pillDark = { background: "#F2F2F4", color: "#0B0B0D", border: "none", fontWeight: 600, fontSize: 13, borderRadius: 99, padding: "8px 16px", cursor: "pointer", fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" };
-const pillGhost = { background: "transparent", color: C.ink, border: `1px solid ${LINE}`, fontWeight: 500, fontSize: 13, borderRadius: 99, padding: "8px 16px", cursor: "pointer", fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" };
-const pillAccent = (tint) => ({ background: tint, color: onTint(tint), border: "none", fontWeight: 600, fontSize: 13, borderRadius: 10, padding: "8px 16px", cursor: "pointer", fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" });
+const inputStyle = { background: "rgba(255,255,255,0.05)", border: `1px solid ${LINE}`, color: C.ink, fontSize: 13.5, fontFamily: "var(--crm-body)" };
+const darkInput = { background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.14)", color: "#fff", fontSize: 13.5, fontFamily: "var(--crm-body)" };
+const iconBtn = { background: "transparent", border: "none", color: MUT, cursor: "pointer", padding: 4, borderRadius: 6, fontFamily: "var(--crm-body)" };
+const pillDark = { background: "#F2F2F4", color: "#0B0B0D", border: "none", fontWeight: 600, fontSize: 13, borderRadius: 99, padding: "8px 16px", cursor: "pointer", fontFamily: "var(--crm-body)" };
+const pillGhost = { background: "transparent", color: C.ink, border: `1px solid ${LINE}`, fontWeight: 500, fontSize: 13, borderRadius: 99, padding: "8px 16px", cursor: "pointer", fontFamily: "var(--crm-body)" };
+const pillAccent = (tint) => ({ background: tint, color: onTint(tint), border: "none", fontWeight: 600, fontSize: 13, borderRadius: 10, padding: "8px 16px", cursor: "pointer", fontFamily: "var(--crm-body)" });
 
 function SectionHead({ title, sub, action }) {
   return (
     <div className="flex items-end justify-between gap-3 mb-4 flex-wrap">
-      <div><h2 style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif", fontWeight: 700, fontSize: 27, margin: 0, letterSpacing: "-0.01em" }}>{title}</h2></div>
+      <div><h2 className="crm-section-heading" style={{ fontFamily: "var(--crm-body)", fontWeight: 700, fontSize: 27, margin: 0, letterSpacing: "-0.01em" }}>{title}</h2></div>
       {action}
     </div>
   );
@@ -8008,7 +8121,7 @@ function InlineEdit({ value, onChange, placeholder, strong, dim, bubbleClicks })
   useEffect(() => { if (editing && ref.current) { ref.current.focus(); ref.current.select(); } }, [editing]);
   const commit = () => { setEditing(false); if (draft !== (value || "")) onChange(draft); };
   const cancel = () => { setDraft(value || ""); setEditing(false); };
-  const sharedFont = { color: dim ? MUT : C.ink, fontSize: strong ? 15 : 13, fontWeight: strong ? 600 : 400, fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" };
+  const sharedFont = { color: dim ? MUT : C.ink, fontSize: strong ? 15 : 13, fontWeight: strong ? 600 : 400, fontFamily: "var(--crm-body)" };
   if (editing) {
     return (
       <input ref={ref} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit}
@@ -8069,7 +8182,7 @@ function InlineEditArea({ value, onChange, placeholder, dim, open, onToggle }) {
   useLayoutEffect(() => { if (editing) resize(); }, [draft, editing]);
   const commit = () => { setEditing(false); if (draft !== (value || "")) onChange(draft); };
   const cancel = () => { setDraft(value || ""); setEditing(false); };
-  const sharedFont = { color: dim ? MUT : C.ink, fontSize: 13, fontWeight: 400, fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" };
+  const sharedFont = { color: dim ? MUT : C.ink, fontSize: 13, fontWeight: 400, fontFamily: "var(--crm-body)" };
   const long = (value || "").length > 120 || (value || "").includes("\n");
   if (editing) {
     return (
@@ -8201,7 +8314,7 @@ class ErrorBoundary extends React.Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="p-8 text-center" style={{ color: "#fff", fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" }}>
+        <div className="p-8 text-center" style={{ color: "#fff", fontFamily: "var(--crm-body)" }}>
           <h2 style={{ fontSize: 24, fontWeight: 700, marginBottom: 12 }}>Something went wrong.</h2>
           <p style={{ color: "rgba(242,242,244,0.6)", fontSize: 14, marginBottom: 20 }}>{this.state.error ? String(this.state.error) : ""}</p>
           <button onClick={() => window.location.reload()} style={{ background: "#F2F2F4", color: "#0B0B0D", border: "none", borderRadius: 99, padding: "8px 20px", fontWeight: 600, cursor: "pointer" }}>Reload Page</button>
