@@ -2642,7 +2642,7 @@ function PerformanceDashboard({ rows, scripts, openScript, title = "Content perf
   const [metric, setMetric] = useState("shares"), [rate, setRate] = useState(false);
   const [scope, setScope] = useState("performance"), [topic, setTopic] = useState("");
   const [all, setAll] = useState(false);
-  const data = useMemo(() => {
+  const data = React.useMemo(() => {
     const unique = new Map();
     for (const row of rows) {
       const time = Date.parse(row.captured) || 0;
