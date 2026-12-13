@@ -60,6 +60,113 @@ html,body,#root{height:100%;margin:0;background:#0B0B0D;font-family:-apple-syste
 }
 .nav-highlight { animation: navFlash 1s steps(1, end); border-radius: 12px; }
 </style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;600;700;800&amp;family=DM+Sans:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap">
+<style>
+.perf-page,.tr-root.creator-trials {
+  --perf-ink:#f4efff;
+  --perf-muted:#b8b1cc;
+  --perf-edge:#ffffff23;
+  --perf-display:"Bricolage Grotesque",Geist,system-ui,sans-serif;
+  --perf-body:"DM Sans",system-ui,sans-serif;
+  --perf-code:"IBM Plex Mono",ui-monospace,monospace;
+  color:var(--perf-ink);
+  font-family:var(--perf-body);
+  width:min(100%,1490px);
+  margin-inline:auto;
+  padding:clamp(15px,3vw,38px);
+}
+.perf { display:grid; gap:18px; min-width:0; }
+.perf-head,.perf-panel-title,.creator-calendar-head,.creator-workspace { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:12px; }
+.perf h2,.perf h3,.creator-trials .creator-title,.creator-calendar-head h3 { font-family:var(--perf-display); color:var(--perf-ink); margin:0; line-height:1.02; letter-spacing:-.045em; }
+.perf h2,.creator-trials .creator-title { font-size:clamp(34px,5vw,62px); font-weight:800; }
+.perf h3,.creator-calendar-head h3 { font-size:clamp(22px,3.2vw,34px); font-weight:730; }
+.perf button,.creator-calendar button,.creator-workspace button {
+  border:1px solid var(--perf-edge); border-radius:10px; background:#ffffff0a; color:inherit;
+  font-family:var(--perf-body); font-weight:650; padding:7px 12px; min-height:34px;
+  transition:background .15s ease,border-color .15s ease;
+}
+.perf button:hover,.creator-calendar button:hover,.creator-workspace button:hover { background:#ffffff18; border-color:#c5b5ff80; }
+.perf button:focus-visible,.perf a:focus-visible,.creator-trials button:focus-visible { outline:2px solid #85f5d9; outline-offset:3px; }
+.perf button[aria-pressed="true"],.creator-workspace button[aria-pressed="true"] { background:#ccb7ff; color:#201535; border-color:transparent; }
+.perf button:disabled { opacity:.45; cursor:default; }
+.perf-segments,.perf-metric-picker { display:flex; flex-wrap:wrap; gap:6px; }
+.perf-metric-picker button { border-radius:999px; padding-inline:16px; }
+.perf-totals { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+.perf-totals>div {
+  display:grid; gap:2px; border:1px solid var(--perf-edge); border-top:2px solid var(--accent);
+  background:linear-gradient(140deg,#fbf7ff14,#100d1e); border-radius:14px; padding:11px 15px;
+}
+.perf-totals span { font-size:.78rem; color:var(--perf-muted); }
+.perf-totals strong { font-family:var(--perf-code); color:var(--accent); font-weight:650; font-size:clamp(20px,3.2vw,38px); letter-spacing:-.07em; }
+.perf-overview { display:grid; grid-template-columns:minmax(0,1.53fr) minmax(0,1fr); gap:14px; }
+.perf-pie-panel,.perf-secondary,.perf-rank,.creator-calendar {
+  min-width:0; border:1px solid var(--perf-edge); border-radius:22px; padding:clamp(15px,2vw,26px);
+}
+.perf-pie-panel { background:radial-gradient(ellipse at 12% 4%,#432f67,#231b39 65%,#20182d); }
+.perf-secondary { background:linear-gradient(155deg,#183932,#162823 56%,#141f21); }
+.perf-rank { background:linear-gradient(135deg,#362338,#211627 66%); }
+.perf-pie-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(145px,.86fr); align-items:center; gap:22px; margin-top:22px; }
+.perf-pie { width:min(100%,400px); aspect-ratio:1; margin:auto; border-radius:50%; display:grid; place-items:center; box-shadow:0 15px 50px #0a07154d; position:relative; }
+.perf-pie>div { display:grid; place-content:center; text-align:center; width:67%; height:67%; border-radius:50%; background:#21172f; box-shadow:0 0 0 5px #1b122442; }
+.perf-pie strong { font:700 clamp(22px,4vw,56px)/1.1 var(--perf-display); letter-spacing:-.065em; }
+.perf-pie span,.perf-secondary p,.perf-rank p,.perf-legend p { color:var(--perf-muted); font-size:.83rem; }
+.perf-legend,.perf-bars,.perf-rank-list,.perf-skit-list { display:grid; gap:6px; }
+.perf-legend button,.perf-bars button { width:100%; text-align:left; padding:8px 9px; }
+.perf-legend button { display:grid; grid-template-columns:9px minmax(0,1fr) auto; gap:8px; align-items:center; font-size:.79rem; }
+.perf-legend i { width:9px; height:9px; border-radius:50%; }
+.perf-legend b,.perf-bars b,.perf-rank b { font-family:var(--perf-code); color:inherit; font-variant-numeric:tabular-nums; }
+.perf-bars button { display:grid; grid-template-columns:1fr auto; gap:4px 9px; font-size:.82rem; }
+.perf-bars small,.perf-reel-name small { display:block; color:var(--perf-muted); font-size:.72rem; margin-top:2px; }
+.perf-bars button[aria-pressed="true"] small { color:#352650; }
+.perf-bars i { display:block; grid-column:1/-1; border-radius:999px; height:5px; background:#ffffff26; overflow:hidden; }
+.perf-bars i::before { content:""; display:block; width:var(--bar); height:100%; border-radius:inherit; background:var(--accent); }
+.perf-panel-title h3 span { margin-left:8px; font:.75rem var(--perf-code); color:#ffb4d1; letter-spacing:0; }
+.perf-rank-list { margin-top:14px; }
+.perf-rank-list article { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; border:1px solid var(--perf-edge); border-radius:12px; background:#ffffff07; padding:9px 13px; }
+.perf-place { font: .72rem var(--perf-code); color:#ffb4d1; }
+.perf-reel-name { flex:1; min-width:140px; }
+.perf-reel-name a,.perf-reel-name strong { color:var(--perf-ink); font-weight:700; text-decoration:none; overflow-wrap:anywhere; }
+.perf-reel-name a:hover { text-decoration:underline; }
+.perf-rank-list article>i { flex-basis:100%; margin-top:0; height:3px; border-radius:100px; background:linear-gradient(90deg,#ff92bb var(--bar),#ffffff1c var(--bar)); }
+.perf-skit-list { margin-top:14px; max-height:360px; overflow:auto; }
+.perf-skit-list button { text-align:left; }
+.creator-trials { display:grid; gap:18px; }
+.creator-workspace { align-items:flex-end; }
+.creator-workspace .tr-actions { gap:6px; }
+.creator-status { color:var(--perf-muted); font-size:.75rem; display:inline-flex; align-items:center; gap:7px; }
+.creator-status::before { content:""; height:7px; width:7px; border-radius:50%; background:#8b819f; }
+.creator-status[data-live="true"] { color:#a7f1d6; }
+.creator-status[data-live="true"]::before { background:#68efba; box-shadow:0 0 10px #64efbb9e; }
+.creator-calendar { background:radial-gradient(ellipse at 95% 7%,#362550 0,#191526 58%,#1b172c); }
+.creator-calendar-head { margin-bottom:17px; }
+.creator-calendar-head .tr-actions { align-items:center; }
+.creator-calendar-head .creator-zone { font:.73rem var(--perf-code); color:var(--perf-muted); }
+.creator-calendar .tr-calendar { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:6px; margin:0; }
+.creator-calendar .tr-calendar>strong { margin:0 0 4px 7px; font-size:.75rem; color:#d4c6ea; }
+.creator-calendar .tr-day { min-width:0; min-height:95px; border:1px solid #c9aef62a; border-radius:12px; padding:7px; background:#100c1b55; display:flex; flex-direction:column; align-items:stretch; gap:4px; }
+.creator-calendar .tr-day[data-today="true"] { border-color:#c6acff; background:#36264b; }
+.creator-calendar .tr-day>span { color:#e2d8f7; padding-left:2px; font:.8rem var(--perf-code); }
+.creator-calendar .tr-day button { display:block; width:100%; text-align:left; min-height:0; padding:6px; border:0; border-left:2px solid #c6adff; background:#c6adff30; border-radius:6px; font-size:.75rem; line-height:1.25; white-space:normal; }
+.creator-calendar .tr-day button[data-status="posted"] { background:#5ce2c530; border-color:#5ce2c5; }
+.creator-calendar .tr-day button[data-status="planned"] { background:#f7cc7528; border-color:#f7cc75; }
+.creator-calendar .tr-day button time { display:block; margin-bottom:2px; color:#e5d8ff; font:.68rem var(--perf-code); }
+.creator-calendar .tr-day button span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; overflow-wrap:anywhere; }
+@media(max-width:1020px) { .perf-overview { grid-template-columns:minmax(0,1fr); } .perf-pie { max-width:330px; } }
+@media(max-width:600px) {
+  .perf-page,.tr-root.creator-trials { padding-inline:11px; }
+  .perf-totals { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .perf-pie-layout { grid-template-columns:1fr; gap:12px; }
+  .perf-pie { width:min(76%,280px); }
+  .creator-calendar { padding:12px; }
+  .creator-calendar .tr-calendar { gap:3px; }
+  .creator-calendar .tr-day { padding:3px; min-height:63px; border-radius:6px; }
+  .creator-calendar .tr-day button { font-size:.61rem; padding:3px; }
+  .creator-calendar .tr-day button time { font-size:.52rem; }
+  .creator-calendar .tr-calendar>strong { margin-left:1px; font-size:.62rem; }
+}
+@media(prefers-reduced-motion:reduce) { .perf button,.creator-calendar button { transition:none; } }
+
+</style>
 </head>
 <body>
 <div id="root"></div>
@@ -2423,225 +2530,277 @@ const AUTH_ERRORS = {
 };
 
 const TRIAL_PUBLISHER_ORIGIN = "https://ally-instagram-engagement.theallydamon.chatgpt.site";
+const TRIAL_SNAPSHOT_URL = SKIT_API + "/19M2Kli3fzzNEaodzewyQE8426GA427YMbh5R48k4Vuc/values/" + encodeURIComponent("'Publisher snapshot'!A1:A250");
+const TRIAL_SNAPSHOT_MAX_AGE = 90 * 60 * 1000;
 
-function AudienceStudio({ rows, signals, scripts, openScript, trial }) {
-  const A = window.ContentInsights;
-  const [metric, choose] = useState("shares");
-  const [mode, setMode] = useState("rate");
-  const [topic, select] = useState("");
-  const [expanded, expand] = useState(false);
-  const labels = {views:"Views",shares:"Shares",comments:"Comments",likes:"Likes",follows:"Follows",saved:"Saves"};
-  const perView = metric !== "views" && mode === "rate";
-  const value = r => perView ? A.rate(r[metric],r.views) : r[metric];
-  const fmt = n => Number.isFinite(n) ? n.toLocaleString("en-ZA",{maximumFractionDigits:1}) : "—";
-  const median = a => { const v=a.slice().sort((a,b)=>a-b), i=Math.floor(v.length/2); return v.length ? (v[i]+v[(v.length-1)>>1])/2 : null; };
-  const unique = new Map();
-  rows.forEach(r=>{const prior=unique.get(r.id); if(!prior || !(A.asDay(prior.captured)>A.asDay(r.captured))) unique.set(r.id,r);});
-  const posts=Array.from(unique.values());
-  const groups=new Map(), seen=new Set();
-  posts.slice().sort((a,b)=>A.asDay(a.published)-A.asDay(b.published)).forEach(r=>{
-    if(!r.topic || !r.skitId || r.isRepost || seen.has(r.skitId) || !Number.isFinite(value(r))) return;
-    seen.add(r.skitId);
-    if(!groups.has(r.topic)) groups.set(r.topic,[]);
-    groups.get(r.topic).push(value(r));
-  });
-  const topics=Array.from(groups,([name,values])=>({name,count:values.length,score:median(values)})).sort((a,b)=>b.score-a.score);
-  const selected=topics.some(t=>t.name===topic)?topic:"";
-  const subset=posts.filter(r=>!selected || r.topic===selected);
-  const ranked=subset.filter(r=>Number.isFinite(value(r))).sort((a,b)=>value(b)-value(a));
-  const measured=subset.filter(r=>Number.isFinite(r.follows));
-  const unit=labels[metric]+(perView?" per 1,000 views":"");
-  const brief=ranked.map(r=>({r,s:(signals.get(r.skitId)||[]).find(s=>s["Post ID"]===r.id)})).filter(x=>x.s).slice(0,3);
-  const peer = r => ranked.filter(p=>p.skitId && p.skitId!==r.skitId && !p.isRepost && p.topic && p.topic===r.topic && Number.isFinite(p.age) && Number.isFinite(r.age) && Math.abs(p.age-r.age)<=2 && value(p)<value(r)).pop();
-  const months=new Map();
-  ranked.forEach(r=>{const d=A.asDay(r.published);if(!Number.isFinite(d))return;const month=new Date(d).toISOString().slice(0,7);if(!months.has(month))months.set(month,[]);months.get(month).push(value(r));});
-  const bands=[0,10000,20000,50000,100000], bandLabels=["Under 10k","10–20k","20–50k","50–100k","100k+"];
-  const views=subset.map(r=>r.views).filter(Number.isFinite);
-  return <section className="studio">
-    <div className="st-hero"><h2>What moves your audience?</h2><div className="st-metrics">{Object.entries(labels).map(([key,label])=><button key={key} aria-pressed={metric===key} onClick={()=>{choose(key);expand(false)}}>{label}</button>)}</div>
-    {metric!=="views" && <div className="st-mode">{[["rate","Per 1,000 views"],["total","Total per reel"]].map(([key,label])=><button key={key} aria-pressed={mode===key} onClick={()=>setMode(key)}>{label}</button>)}</div>}</div>
-    <div className="st-kpis">{[[fmt(median(views)),"Median views"],[measured.length?fmt(measured.reduce((n,r)=>n+r.follows,0)):"—","Attributed follows · "+measured.length+"/"+subset.length+" measured"],[fmt(ranked.length),"Reels with "+labels[metric].toLowerCase()+" data"]].map(([n,l])=><div key={l}><strong>{n}</strong><span>{l}</span></div>)}</div>
-    <div className="st-panel"><h2>What to write next</h2><div className="st-briefs">{brief.length?brief.map(({r,s})=><article key={r.id}><small>Writing test · {fmt(value(r))} {unit.toLowerCase()}</small><h3>{r.title}</h3><p>{s["Writing takeaway"]}</p>{peer(r)&&<p className="st-peer">Compare with <a href={peer(r).url} target="_blank" rel="noreferrer">{peer(r).title}</a> · {fmt(value(peer(r)))} {unit.toLowerCase()} at a similar capture age.</p>}<details><summary>Audience evidence</summary><p>{s["Script beat"]}</p><p>{s["Audience signal"]}</p><p>{s.Limitations}</p></details>{scripts.has(r.skitId)&&<button onClick={()=>openScript(r.skitId)}>Read script</button>}</article>):<p>No audience notes matched to a measured reel in this selection.</p>}</div></div>
-    <div className="st-grid"><div className="st-panel"><h2>Performance by topic</h2><p>Median {unit.toLowerCase()} per linked skit · select a topic to explore</p>{selected&&<button onClick={()=>select("")}>Clear {selected}</button>}
-    {topics.map(t=><button className="st-bar" aria-pressed={selected===t.name} key={t.name} onClick={()=>{select(selected===t.name?"":t.name);expand(false)}}><span>{t.name}<small>{t.count} skits</small></span><b>{fmt(t.score)}</b><progress max={topics[0].score||1} value={t.score}/></button>)}{!topics.length&&<p>No linked topics with this metric yet.</p>}</div>
-    <div className="st-panel"><h2>{selected||"All topics"} · leading reels</h2><p>Ranked by {unit.toLowerCase()}</p>{ranked.slice(0,expanded?undefined:5).map((r,i)=><div className="st-row" key={r.id}><small>{i+1}</small><div>{A.shortcode(r.url)?<a href={r.url} target="_blank" rel="noreferrer">{r.title}</a>:r.title}{scripts.has(r.skitId)&&<button onClick={()=>openScript(r.skitId)}>Script</button>}</div><b>{fmt(value(r))}</b></div>)}{ranked.length>5&&<button onClick={()=>expand(!expanded)}>{expanded?"Show top five":"View all "+ranked.length+" reels"}</button>}{!ranked.length&&<p>No measurements yet.</p>}</div></div>
-    <div className="st-grid"><div className="st-panel"><h2>Monthly trend</h2><p>Median {unit.toLowerCase()} by posting month</p>{Array.from(months).sort(([a],[b])=>a.localeCompare(b)).slice(-6).map(([m,a])=><div className="st-line" key={m}><span>{m}</span><progress value={median(a)} max={Math.max(1,...Array.from(months.values(),median))}/><b>{fmt(median(a))}</b></div>)}{!months.size&&<p>No dated measurements yet.</p>}</div><div className="st-panel"><h2>View distribution</h2><p>{views.length} reels with measured views</p>{bands.map((min,i)=>{const n=views.filter(v=>v>=min&&v<(bands[i+1]||Infinity)).length;return <div className="st-line" key={min}><span>{bandLabels[i]}</span><progress value={n} max={views.length||1}/><b>{n}</b></div>})}</div></div>
-  </section>;
-}
-function ContentInsightsModule({ data, q, registry, navigateToTask, go }) {
-  const A = window.ContentInsights;
-  const [view, setView] = useState("Regular");
-  const [ageFilter, setAgeFilter] = useState("all");
-  const [action, setAction] = useState("shares");
-  const [topicFilter, setTopicFilter] = useState("");
-  const [archiveTopic, setArchiveTopic] = useState("");
-  const [sort, setSort] = useState("recent");
-  const [reload, setReload] = useState(0);
-  const [sheet, setSheet] = useState(null);
-  const [error, setError] = useState("");
-  const [signalError, setSignalError] = useState(false);
-  const [jobs, setJobs] = useState(null);
-  const frame = useRef(null), popup = useRef(null);
-
+function useTrialPublisher({onStatus, onError}) {
+  const frame = useRef(null), popup = useRef(null), latest = useRef(0), pending = useRef(0);
+  const handlers = useRef({onStatus, onError});
+  handlers.current = {onStatus, onError};
+  const [snapshot, setSnapshot] = useState(null);
+  const [bridgeReady, setBridgeReady] = useState(false);
+  const [bridgeRevision, reloadBridge] = useState(0);
   useEffect(() => {
-    const receive = ({ origin, source, data: payload }) => {
+    const controller = new AbortController();
+    let reading = false;
+    const accept = (value, time) => {
+      if (value?.account !== "theallydamon" || !Array.isArray(value.jobs) ||
+          typeof value.publishingGranted !== "boolean" || !Number.isFinite(time) || time < latest.current) return;
+      latest.current = time;
+      setSnapshot({...value, checkedAt:time});
+      handlers.current.onStatus?.(value.jobs);
+    };
+    const receive = ({origin, source, data}) => {
       if (origin !== TRIAL_PUBLISHER_ORIGIN || (source !== frame.current?.contentWindow && source !== popup.current)) return;
-      if (payload?.type === "ally-trial-status" && payload.data?.account === "theallydamon" && Array.isArray(payload.data.jobs)) {
-        setJobs(payload.data.jobs);
+      if (data?.type === "ally-trial-error") {
+        pending.current = 0;
+        handlers.current.onError?.(data.error);
       }
+      if (data?.type !== "ally-trial-status" || data.data?.account !== "theallydamon") return;
+      pending.current = 0;
+      setBridgeReady(true);
+      accept(data.data, Date.now());
+    };
+    const readSnapshot = async () => {
+      const token = googleTokenManager.getToken();
+      if (!token || reading || document.hidden) return;
+      reading = true;
+      try {
+        const response = await fetch(TRIAL_SNAPSHOT_URL, {
+          signal:controller.signal, headers:{Authorization:"Bearer "+token}, cache:"no-store"
+        });
+        if (!response.ok) return;
+        const {values = []} = await response.json();
+        const [header, ...rows] = values;
+        if (!header?.[0]) return;
+        const value = JSON.parse(header[0]);
+        const jobs = rows.filter(row => row[0]).map(row => JSON.parse(row[0]));
+        if (!controller.signal.aborted) accept({...value, jobs}, Date.parse(value.checkedAt));
+      } catch {} finally { reading = false; }
+    };
+    const refresh = () => {
+      if (document.hidden) return;
+      if (pending.current && Date.now()-pending.current > 15000) {
+        pending.current = 0;
+        handlers.current.onError?.("The publishing change could not be confirmed. Check the calendar before trying again.");
+      }
+      if (!pending.current && (!popup.current || popup.current.closed)) reloadBridge(count => count+1);
+      readSnapshot();
     };
     window.addEventListener("message", receive);
-    return () => window.removeEventListener("message", receive);
-  }, []);
-
-  useEffect(() => {
-    if (!registry.active) { setSheet(null); setError(""); return; }
-    const controller = new AbortController();
-    setError("");
-    setSignalError(false);
-    const read = async (range, parse) => {
-      const result = await registry.sheetFetch("values/" + encodeURIComponent(range) + "?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING", { signal: controller.signal });
-      return parse(result.values);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    const timer = setInterval(refresh, 60000);
+    const unsubscribe = googleTokenManager.subscribe(readSnapshot);
+    refresh();
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      unsubscribe();
+      window.removeEventListener("message", receive);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", refresh);
     };
-    Promise.allSettled([
-      read("'Skit Metrics'!A:S", A.readMetrics),
-      read("'Writing Signals'!A:P", A.readSignals),
-    ]).then(([posts, signals]) => {
-      if (controller.signal.aborted) return;
-      if (posts.status === "rejected") setError(posts.reason?.message || "Could not read reel metrics.");
-      else setSheet({ posts: posts.value, signals: signals.status === "fulfilled" ? signals.value : [] });
-      setSignalError(signals.status === "rejected");
+  }, []);
+  const openBridge = () => { popup.current = window.open(TRIAL_PUBLISHER_ORIGIN+"/trials","ally-trial-publishing","width=760,height=700"); };
+  const command = (action, input) => {
+    const target = popup.current && !popup.current.closed ? popup.current : frame.current?.contentWindow;
+    if (!target || !bridgeReady) {
+      openBridge();
+      return false;
+    }
+    pending.current = Date.now();
+    target.postMessage({type:"ally-trial-command", action, input}, TRIAL_PUBLISHER_ORIGIN);
+    return true;
+  };
+  return {snapshot, openBridge, command, frame:<iframe hidden ref={frame} title="Private Trial Reel publisher"
+    src={bridgeRevision ? TRIAL_PUBLISHER_ORIGIN+"/trials/bridge?refresh="+bridgeRevision : undefined}/>};
+}
+
+const PERFORMANCE_METRICS = {views:"Views", shares:"Shares", likes:"Likes", saved:"Saves", comments:"Comments", follows:"Followers gained"};
+const PERFORMANCE_COLORS = ["#af94ff","#5ce2c5","#ff8fbb","#f7cc75","#7fb5ff","#f29b7a","#a6de83","#b2add1","#69d5ff"];
+const performanceNumber = value => Number.isFinite(value) ? value.toLocaleString("en-ZA",{maximumFractionDigits:1}) : "—";
+const thinNumber = value => new Intl.NumberFormat("en-ZA",{notation:"compact",maximumFractionDigits:1}).format(value);
+const cleanReelTitle = title => typeof title === "string" ? title.replace(/^\s*#\d+\s*[—–-]\s*/,"").replace(/:\s*$/,"").trim() : "";
+const perfTopic = (title, script) => window.ContentInsights.topicFor(title,script?.desc || script?.description || "");
+const perfReelLink = url => window.ContentInsights.shortcode(url) ? url : undefined;
+
+function trialPerformanceRows(items, jobs, scripts) {
+  return window.ContentInsights.trialComparisons(items, jobs, [])
+    .filter(row => row.trial && row.trialUrl)
+    .map(row => {
+      const script = scripts.get(row.skitId);
+      const title = cleanReelTitle(script?.title) || cleanReelTitle(row.title) || "Untitled trial";
+      return {...row.trial, id:window.ContentInsights.shortcode(row.trialUrl)||row.id, title,
+        topic:perfTopic(title,script), skitId:row.skitId, url:row.trialUrl, captured:row.trial.asOf};
     });
-    return () => controller.abort();
-  }, [registry.active, registry.sheetFetch, reload]);
+}
 
-  const scriptList = data.content?.items || [];
-  const scripts = new Map(scriptList.map(script => [script.id, script]));
-  const archiveGroups = new Map();
-  for (const script of scriptList) {
-    const topic = A.topicFor(script.title, script.desc || script.description || "");
-    archiveGroups.set(topic, (archiveGroups.get(topic) || 0) + 1);
-  }
-  const archiveTopics = [...archiveGroups].sort((a,b) => b[1]-a[1]);
-  const archivePalette = ["#72dfc2","#c4acff","#ffada1","#f4ca73","#75a8eb","#e48eb7","#a9d47b","#d69b75","#85c9cb","#a5a7d7","#85858c"];
-  let archiveAngle = 0;
-  const archiveStops = archiveTopics.map(([,count],i) => { const start=archiveAngle; archiveAngle += count / Math.max(scriptList.length,1) * 100; return `${archivePalette[i % archivePalette.length]} ${start}% ${archiveAngle}%`; });
-  const items = data.trialReels?.items || [];
-  const trialIds = A.trialCodes(items, jobs || []);
-  const signalsBySkit = new Map();
-  for (const signal of sheet?.signals || []) {
-    const id = signal["Skit ID"];
-    if (!signalsBySkit.has(id)) signalsBySkit.set(id, []);
-    signalsBySkit.get(id).push(signal);
-  }
-  const posts = (sheet?.posts || []).filter(post => !trialIds.has(post.id)).map(post => {
-    const script = scripts.get(post.skitId);
-    return { ...post, script, title: script?.title || post.title || "Instagram reel", topic: post.skitId ? A.topicFor(script?.title || post.title, script?.desc || script?.description || "") : "" };
+function PerformanceDashboard({ rows, scripts, openScript, title = "Content performance", library = false, loading = false }) {
+  const [metric, setMetric] = useState("shares"), [rate, setRate] = useState(false);
+  const [scope, setScope] = useState("performance"), [topic, setTopic] = useState("");
+  const [all, setAll] = useState(false);
+  const data = useMemo(() => {
+    const unique = new Map();
+    for (const row of rows) {
+      const time = Date.parse(row.captured) || 0;
+      if (!unique.has(row.id) || time >= (Date.parse(unique.get(row.id).captured)||0)) unique.set(row.id,row);
+    }
+    return [...unique.values()];
+  }, [rows]);
+  const score = row => rate && metric!=="views" ? window.ContentInsights.rate(row[metric],row.views) : row[metric];
+  const libraryMode = scope==="library" && library;
+  const groups = new Map();
+  const add = (name, value) => {
+    const group = groups.get(name) || {name, values:[], sum:0};
+    group.values.push(value);
+    group.sum += value;
+    groups.set(name,group);
+  };
+  if (libraryMode) for (const script of scripts.values()) add(perfTopic(script.title,script),1);
+  else for (const row of data) if (Number.isFinite(row[metric])) add(row.topic||"Unlinked reels",row[metric]);
+  const sorted = [...groups.values()].sort((a,b)=>b.sum-a.sum || a.name.localeCompare(b.name));
+  const nonzero = sorted.filter(group => group.sum>0);
+  const slices = nonzero.length > PERFORMANCE_COLORS.length
+    ? [...nonzero.slice(0,8), ...[nonzero.slice(8)].map(rest=>({name:"Other topics", sum:rest.reduce((n,g)=>n+g.sum,0), groupNames:rest.map(g=>g.name)}))]
+    : nonzero;
+  const total = sorted.reduce((sum, group) => sum+group.sum,0);
+  let cursor=0;
+  const stops = slices.map((slice,index)=> {
+    const start=cursor;
+    cursor+=slice.sum/total*100;
+    return PERFORMANCE_COLORS[index]+" "+start+"% "+cursor+"%";
   });
-  const linkedIds = new Set(posts.map(post => post.skitId).filter(Boolean));
-  const unmatchedScripts = scriptList.filter(script => !linkedIds.has(script.id));
-  const unlinkedReels = posts.filter(post => !post.skitId || !scripts.has(post.skitId));
-  const query = q.trim().toLowerCase();
-  const matches = row => !query || row.title?.toLowerCase().includes(query);
-  const ages = { first: [0, 1], week: [2, 7], second: [8, 14], older: [15, Infinity] };
-  const aged = posts.filter(row => matches(row) && (ageFilter === "all" || (row.age !== null &&
-    row.age >= ages[ageFilter][0] && row.age <= ages[ageFilter][1])));
-  const topics = A.groupedRates(aged, action, row => row.topic).sort((a, b) => b.median - a.median || a.label.localeCompare(b.label));
-  const topicOptions = [...new Set(aged.map(row => row.topic).filter(Boolean))].sort();
-  const filtered = aged.filter(row => !topicFilter || row.topic === topicFilter);
-  const months = A.groupedRates(filtered, action, row => Number.isFinite(A.asDay(row.published)) ? new Date(A.asDay(row.published)).toISOString().slice(0, 7) : "").sort((a, b) => a.label.localeCompare(b.label)).slice(-6);
-  const score = row => A.rate(row[action], row.views);
-  const recent = (a, b) => (A.asDay(b.published) || 0) - (A.asDay(a.published) || 0);
-  const ranked = filtered.slice().sort((a, b) => {
-    if (sort === "views") return (b.views ?? -1) - (a.views ?? -1) || recent(a,b);
-    if (sort === "rate") return (score(b) ?? -1) - (score(a) ?? -1) || recent(a,b);
-    return recent(a,b);
+  const chosen = slices.find(slice=>slice.name===topic);
+  const selected = chosen?.groupNames || (topic && groups.has(topic) ? [topic] : []);
+  const inTopic = row => !selected.length || selected.includes(row.topic||"Unlinked reels");
+  const ranked = data.filter(row=>inTopic(row)&&Number.isFinite(score(row))).sort((a,b)=>score(b)-score(a));
+  const unit = PERFORMANCE_METRICS[metric]+(rate&&metric!=="views"?" / 1,000 views":"");
+  const totals = ["views","shares","likes","saved"].map(key => {
+    const values = data.filter(inTopic).map(row=>row[key]).filter(Number.isFinite);
+    return [key, values.length ? values.reduce((sum,n)=>sum+n,0) : null];
   });
-  const comparisons = A.trialComparisons(items, jobs || [], posts).filter(matches);
-  const number = n => n == null ? "—" : new Intl.NumberFormat("en-ZA", { maximumFractionDigits: 1 }).format(n);
-  const day = value => Number.isFinite(A.asDay(value)) ? new Date(A.asDay(value)).toISOString().slice(0, 10) : "—";
-  const rateLabel = { shares: "Shares", saved: "Saves", follows: "Followers gained" }[action] + " per 1,000 views";
-  const openScript = id => navigateToTask({ id, navTab: "content", navSub: "content", navOpenId: id });
-  const reelLink = (url, label) => A.shortcode(url) ? <a href={url} target="_blank" rel="noopener noreferrer">{label}</a> : null;
-  const rowLinks = (id, url) => <div className="ci-links">
-    {reelLink(url, "Open reel")}
-    {scripts.has(id) && <button onClick={() => openScript(id)}>Open script</button>}
-  </div>;
-  const notes = id => signalsBySkit.has(id) && <details><summary>Writing signals ({signalsBySkit.get(id).length})</summary>
-    {signalsBySkit.get(id).map((signal, index) => <div className="ci-signal" key={signal["Post ID"] + index}>
-      <p><strong>Script beat</strong> {signal["Script beat"]}</p>
-      <p><strong>Audience response</strong> {signal["Audience signal"]}</p>
-      <p><strong>Writing takeaway</strong> {signal["Writing takeaway"]}</p>
-      {signal.Limitations && <p className="ci-muted">{signal.Limitations}</p>}
-    </div>)}
-  </details>;
-
-  return <section className="ci" aria-label="Content Insights">
-    <div className="ci-heading">
-      <h1 className="page-h1">Content Insights</h1>
-      <div className="ci-controls" aria-label="Instagram reel type">
-        {["Regular", "Trial"].map(option => <button key={option} aria-pressed={view === option} onClick={() => setView(option)}>{option}</button>)}
+  const medians = [...groups.keys()].map(name => {
+    const values = data.filter(row=>(row.topic||"Unlinked reels")===name).map(score).filter(Number.isFinite).sort((a,b)=>a-b);
+    const middle=Math.floor(values.length/2);
+    return {name,count:values.length,value:values.length?(values[middle]+values[(values.length-1)>>1])/2:null};
+  }).filter(row=>row.value!==null).sort((a,b)=>b.value-a.value);
+  const chooseTopic = name => { setTopic(topic===name?"":name); setAll(false); };
+  return <section className="perf" aria-label={title}>
+    <header className="perf-head">
+      <h2>{title}</h2>
+      {library&&<div className="perf-segments" aria-label="Chart data">
+        <button aria-pressed={!libraryMode} onClick={()=>{setScope("performance");setTopic("");}}>Performance</button>
+        <button aria-pressed={libraryMode} onClick={()=>{setScope("library");setTopic("");}}>Skit library</button>
+      </div>}
+    </header>
+    {!libraryMode&&<>
+      <div className="perf-metric-picker" aria-label="Performance metric">
+        {Object.entries(PERFORMANCE_METRICS).map(([key,label])=><button key={key} aria-pressed={metric===key}
+          onClick={()=>{setMetric(key);setTopic("");setAll(false);}}>{label}</button>)}
       </div>
-    </div>
-    <iframe hidden ref={frame} title="Private Trial Reel analytics" src={TRIAL_PUBLISHER_ORIGIN + "/trials/bridge"} />
-    {!jobs && <div className="ci-controls ci-muted">
-      <span>Showing Trial Reel matches saved in the CRM.</span>
-      <button onClick={() => { popup.current = window.open(TRIAL_PUBLISHER_ORIGIN + "/trials", "ally-insights-trials", "width=760,height=700"); }}>Connect live trial results</button>
-    </div>}
-    {view === "Regular" ? <>
-      {!registry.active ? <div className="ci-panel ci-stack"><p>Connect Google Sheets to see Instagram metrics and writing signals.</p>
-        <div><button disabled={!registry.ready} onClick={() => registry.connect(false)}>Connect Google Sheets</button></div>
-      </div> : <>
-        {error && <div className="ci-controls" role="alert"><span>{error}</span><button onClick={() => setReload(value => value + 1)}>Retry</button></div>}
-        {!sheet && !error && <p role="status">Loading Instagram metrics…</p>}
-        {sheet && <>
-          <section className="ci-overview" aria-label="Your content overview">
-            <div className="ci-overview-head"><div><span className="ci-eyebrow">YOUR CONTENT MAP</span><h2>What are you making?</h2><p>Explore all {scriptList.length} CRM skits by topic. Choose a topic to explore that part of your library.</p></div><div className="ci-controls"><label>Snapshot age <select value={ageFilter} onChange={e => { setAgeFilter(e.target.value); setTopicFilter(""); }}><option value="all">All dates</option><option value="first">Days 0–1</option><option value="week">Days 2–7</option><option value="second">Days 8–14</option><option value="older">Day 15+</option></select></label><button onClick={() => setReload(value => value + 1)}>Refresh data</button></div></div>
-            <div className="ci-overview-main"><div className="ci-topic-pie" role="img" aria-label={"Topics across " + scriptList.length + " registry skits"} style={{background: `conic-gradient(${archiveStops.join(",") || "#393941 0% 100%"})`}}><div><strong>{scriptList.length}</strong><span>CRM skits</span></div></div><div className="ci-overview-right"><div className="ci-topic-legend">{archiveTopics.map(([topic,count],i)=><button key={topic} aria-pressed={archiveTopic===topic} onClick={()=>setArchiveTopic(archiveTopic===topic?"":topic)}><i style={{background:archivePalette[i % archivePalette.length]}}/><span>{topic}</span><b>{count}</b></button>)}</div><p className="ci-muted">Topics include ideas and posted skits. “Other / review” means the title and script setup did not give a clear category.</p></div></div>
-            <div className="ci-coverage"><div><strong>{posts.length}</strong><span>Reels with metrics</span></div><div><strong>{linkedIds.size}</strong><span>Verified script links</span></div><div><strong>{unlinkedReels.length}</strong><span>Reels needing a script match</span></div><div><strong>{scriptList.length}</strong><span>Skits in CRM</span></div></div>
-          </section>
-          <details className="ci-panel ci-details ci-library" open={!!archiveTopic} key={archiveTopic || "all"}><summary><span>{archiveTopic || "Browse the skit library"} ({archiveTopic ? archiveGroups.get(archiveTopic) : scriptList.length})</span><small>{archiveTopic ? "Selected topic · click the topic again to clear" : "All ideas, scripts and posted skits"}</small></summary><div className="ci-detail-body"><div className="ci-archive">{scriptList.filter(script => matches({title:script.title}) && (!archiveTopic || A.topicFor(script.title,script.desc || script.description || "")===archiveTopic)).map(script => <button key={script.id} onClick={() => openScript(script.id)}><span>{script.title || "Untitled skit"}</span><small>{linkedIds.has(script.id) ? "Reel linked" : "No measured reel"}</small></button>)}</div></div></details>
-          <div className="ci-section-heading"><span className="ci-eyebrow">INSTAGRAM PERFORMANCE</span><h2>What actually performs?</h2><p>Real Instagram results below. Topic comparisons use verified script links only, so the sample size is shown on each chart.</p></div>
-          <AudienceStudio rows={aged} signals={signalsBySkit} scripts={scripts} openScript={openScript}/>
-          <details className="ci-panel ci-stack ci-details"><summary><span>Explore all {filtered.length} measured reels</span><small>Search, sort and compare individual posts</small></summary><div className="ci-detail-body">
-            <div className="ci-heading"><h2>Reels ({filtered.length})</h2><div className="ci-controls">
-              <label>Topic <select value={topicFilter} onChange={e => setTopicFilter(e.target.value)}><option value="">All topics</option>{topicOptions.map(topic => <option key={topic}>{topic}</option>)}</select></label>
-              <label>Metric <select value={action} onChange={e => setAction(e.target.value)}>
-              <option value="shares">Shares / 1,000 views</option><option value="saved">Saves / 1,000 views</option><option value="follows">Followers / 1,000 views</option>
-            </select></label>
-              <label>Sort <select value={sort} onChange={e => setSort(e.target.value)}><option value="recent">Newest</option><option value="views">Most viewed</option><option value="rate">Highest rate</option></select></label>
-            </div></div>
-            {signalError && <p className="ci-muted">Writing signals could not load.</p>}
-            {ranked.length ? <div className="ci-table-scroll"><table><thead><tr>
-              <th scope="col">Reel</th><th scope="col">Posted</th><th scope="col">Captured</th><th scope="col">Age</th>
-              <th scope="col">Views</th><th scope="col">Shares</th><th scope="col">Saves</th><th scope="col">{rateLabel}</th>
-            </tr></thead><tbody>{ranked.map(row => <tr key={row.id}>
-              <td><strong>{row.title}</strong><p className="ci-muted">{[row.topic, row.isRepost && "Repost", !row.skitId && "Script unlinked"].filter(Boolean).join(" · ")}</p>
-                {rowLinks(row.skitId, row.url)}{notes(row.skitId)}</td>
-              <td>{day(row.published)}</td><td>{day(row.captured)}</td><td>{row.age == null ? "—" : row.age + "d"}</td>
-              <td>{number(row.views)}</td><td>{number(row.shares)}</td><td>{number(row.saved)}</td><td>{number(score(row))}</td>
-            </tr>)}</tbody></table></div> : <p className="ci-muted">No reels in this selection.</p>}</div></details>
-        </>}
-      </>}
-    </> : <>
-      <AudienceStudio rows={comparisons.filter(r=>r.trial).map(r=>({...r.trial,id:A.shortcode(r.trialUrl)||r.id,title:r.title,topic:A.topicFor(r.title),skitId:r.skitId,url:r.trialUrl,captured:r.trial.asOf,published:r.postedAt}))} signals={signalsBySkit} scripts={scripts} openScript={openScript}/>
-      <div className="ci-heading"><h2>Trial and original</h2><button onClick={() => go("trialReels")}>Open Trial Reels queue</button></div>
-      {comparisons.length ? <div className="ci-trials">{comparisons.map(row => <article className="ci-panel ci-stack" key={row.id}>
-        <h3>{row.title}</h3>
-        {rowLinks(row.skitId, row.trialUrl)}{notes(row.skitId)}
-        <p className="ci-muted">{row.comparable ? "Captured at the same post age (calendar days in SA)." : "Dated snapshots. A same-age comparison is unavailable."}</p>
-        <div className="ci-table-scroll"><table><thead><tr><th scope="col">Metric</th><th scope="col">{reelLink(row.originalUrl, "Original") || "Original"}</th><th scope="col">Trial</th></tr></thead>
-          <tbody>
-            <tr><th scope="row">Captured</th><td>{day(row.original?.asOf)}</td><td>{day(row.trial?.asOf)}</td></tr>
-            <tr><th scope="row">Age (days)</th><td>{number(row.originalAge)}</td><td>{number(row.trialAge)}</td></tr>
-            {[["Views", "views"], ["Shares", "shares"], ["Saves", "saved"], ["Followers gained", "follows"]].map(([label, key]) =>
-              <tr key={key}><th scope="row">{label}</th><td>{number(row.original?.[key])}</td><td>{number(row.trial?.[key])}</td></tr>)}
-            {[["Shares / 1,000 views", "shares"], ["Followers / 1,000 views", "follows"]].map(([label, key]) =>
-              <tr key={key}><th scope="row">{label}</th><td>{number(A.rate(row.original?.[key], row.original?.views))}</td>
-                <td>{number(A.rate(row.trial?.[key], row.trial?.views))}</td></tr>)}
-          </tbody></table></div>
-      </article>)}</div> : <p className="ci-muted">No posted Trial Reels in this selection.</p>}
+      <div className="perf-totals">{totals.map(([key,value],i)=><div style={{"--accent":PERFORMANCE_COLORS[i]}} key={key}>
+        <span>{PERFORMANCE_METRICS[key]}</span><strong title={performanceNumber(value)}>{value===null?"—":thinNumber(value)}</strong>
+      </div>)}</div>
     </>}
+    <div className="perf-overview">
+      <div className="perf-pie-panel">
+        <div className="perf-panel-title"><h3>{libraryMode?"Skits by topic":PERFORMANCE_METRICS[metric]+" by topic"}</h3>
+          {selected.length>0&&<button onClick={()=>setTopic("")}>All topics</button>}</div>
+        <div className="perf-pie-layout">
+          <div className="perf-pie" role="img" aria-label={(libraryMode?"Skits":PERFORMANCE_METRICS[metric])+" split by topic"}
+            style={{background:total?"conic-gradient("+stops.join(",")+")":"#343147"}}>
+            <div><strong>{total?thinNumber(total):total===0&&sorted.length?"0":"—"}</strong><span>{libraryMode?"Skits":PERFORMANCE_METRICS[metric]}</span></div>
+          </div>
+          <div className="perf-legend">
+            {slices.map((slice,index)=><button key={slice.name} aria-pressed={topic===slice.name} onClick={()=>chooseTopic(slice.name)}>
+              <i style={{background:PERFORMANCE_COLORS[index]}}/><span>{slice.name}</span><b title={performanceNumber(slice.sum)}>{Math.round(slice.sum/total*100)}%</b>
+            </button>)}
+            {!slices.length&&<p>{loading?"Loading metrics…":"No measured totals yet"}</p>}
+          </div>
+        </div>
+      </div>
+      {libraryMode ? <div className="perf-secondary"><h3>{selected.length===1?selected[0]:"Skit titles"}</h3>
+        <div className="perf-skit-list">{[...scripts.values()].filter(script=>!selected.length||selected.includes(perfTopic(script.title,script)))
+          .map(script=><button key={script.id} onClick={()=>openScript(script.id)}>{cleanReelTitle(script.title) || "Untitled skit"}</button>)}</div>
+      </div> : <div className="perf-secondary">
+        <div className="perf-panel-title"><h3>Topic performance</h3><button aria-pressed={rate} disabled={metric==="views"} onClick={()=>setRate(!rate)}>Per 1,000 views</button></div>
+        <p>Median {unit.toLowerCase()} per reel</p>
+        <div className="perf-bars">{medians.filter(inTopicMedian).slice(0,7).map((row,index)=><button key={row.name}
+          aria-pressed={topic===row.name} onClick={()=>chooseTopic(row.name)} style={{"--bar":row.value/(medians[0]?.value||1)*100+"%","--accent":PERFORMANCE_COLORS[index]}}>
+          <span>{row.name}<small>{row.count} {row.count===1?"reel":"reels"}</small></span><b>{performanceNumber(row.value)}</b><i/>
+        </button>)}</div>
+        {!medians.length&&<p>{loading?"Loading metrics…":"No measured reels yet"}</p>}
+      </div>}
+    </div>
+    {!libraryMode&&<div className="perf-rank">
+      <div className="perf-panel-title"><h3>Top reels <span>{unit}</span></h3>{ranked.length>6&&<button aria-expanded={all} onClick={()=>setAll(!all)}>{all?"Show top six":"All "+ranked.length+" reels"}</button>}</div>
+      <div className="perf-rank-list">{ranked.slice(0,all?undefined:6).map((row,index)=><article key={row.id} style={{"--bar":score(row)/(score(ranked[0])||1)*100+"%"}}>
+        <span className="perf-place">{String(index+1).padStart(2,"0")}</span><div className="perf-reel-name">
+          {perfReelLink(row.url)?<a href={row.url} target="_blank" rel="noopener noreferrer">{row.title}</a>:<strong>{row.title}</strong>}
+          <small>{row.topic || "Unlinked reel"}</small></div>
+        {scripts.has(row.skitId)&&<button onClick={()=>openScript(row.skitId)}>Script</button>}
+        <b>{performanceNumber(score(row))}</b><i/>
+      </article>)}</div>
+      {!ranked.length&&<p>{loading?"Loading metrics…":"No measured reels in this selection"}</p>}
+    </div>}
+  </section>;
+
+  function inTopicMedian(row) { return !selected.length || selected.includes(row.name); }
+}
+
+function ContentInsightsModule({data, q = "", registry, navigateToTask}) {
+  const A = window.ContentInsights;
+  const [posts, setPosts] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const {snapshot, frame} = useTrialPublisher({});
+  useEffect(() => {
+    if (!registry.active) return;
+    const controller = new AbortController();
+    let reading = false;
+    const read = async () => {
+      if (reading || document.hidden) return;
+      reading = true;
+      try {
+        const result = await registry.sheetFetch("values/"+encodeURIComponent("'Skit Metrics'!A:S")+"?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING",{signal:controller.signal});
+        if (!controller.signal.aborted) setPosts(A.readMetrics(result.values));
+      } catch {} finally {
+        reading = false;
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
+    setLoading(!document.hidden);
+    read();
+    window.addEventListener("focus",read);
+    document.addEventListener("visibilitychange",read);
+    const timer = setInterval(read,5*60000);
+    return ()=>{
+      controller.abort();
+      clearInterval(timer);
+      window.removeEventListener("focus",read);
+      document.removeEventListener("visibilitychange",read);
+    };
+  },[registry.active,registry.sheetFetch]);
+  const scripts = new Map((data.content?.items||[]).map(script=>[script.id,script]));
+  const items = data.trialReels?.items||[];
+  const jobs = snapshot?.jobs||[];
+  const known = new Map([...items,...jobs].map(row=>[A.shortcode(row.originalUrl),row]).filter(([code])=>code));
+  const trialIds = A.trialCodes(items,jobs);
+  const query = q.trim().toLowerCase();
+  const rows = posts.filter(post=>!trialIds.has(post.id)).map(post=>{
+    const match = known.get(post.id);
+    const skitId = scripts.has(post.skitId)?post.skitId:match?.skitId;
+    const script = scripts.get(skitId);
+    const stamp = Number.isFinite(A.asDay(post.published)) ? new Date(A.asDay(post.published)).toISOString().slice(0,10) : post.id;
+    const title = cleanReelTitle(script?.title) || cleanReelTitle(match?.title) || "Untitled reel · "+stamp;
+    return {...post, skitId, title, topic:script||match?perfTopic(title,script):"Unlinked reels"};
+  }).filter(row=>!query||[row.title,row.topic].some(value=>value.toLowerCase().includes(query)));
+  return <section className="ci perf-page" aria-label="Content Insights">
+    {frame}
+    <PerformanceDashboard rows={rows} scripts={scripts} library loading={loading}
+      openScript={id=>navigateToTask({id,navTab:"content",navSub:"content",navOpenId:id})}/>
   </section>;
 }
 
@@ -2649,21 +2808,57 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask }) {
   const T = window.TrialReels;
   const items = data.trialReels?.items || [];
   const scripts = data.content?.items || [];
-  const [view, setView] = useState("Library"), [filter, setFilter] = useState("all");
+  const [view, setView] = useState("Calendar"), [filter, setFilter] = useState("all");
   const [focus, setFocus] = useState(null), [add, setAdd] = useState(false), [planner, setPlanner] = useState(null), [postedForm, setPostedForm] = useState(null), [resultsForm, setResultsForm] = useState(null);
   const [error, setError] = useState(""), [message, setMessage] = useState("");
   const [month, setMonth] = useState(() => T.localTime(new Date().toISOString()).slice(0,7));
-  const importRef = useRef(null), publisherFrame = useRef(null), publisherPopup = useRef(null);
-  const [publisher, setPublisher] = useState({connected:false,granted:false,block:null});
-  const publisherOrigin = TRIAL_PUBLISHER_ORIGIN;
-  useEffect(()=>{const receive=e=>{if(e.origin!==publisherOrigin||(e.source!==publisherFrame.current?.contentWindow&&e.source!==publisherPopup.current))return;
-    if(e.data?.type==='ally-trial-error'){setMessage('');setError(e.data.error||'Publishing operation failed.');return;}
-    const value=e.data?.data;if(e.data?.type!=='ally-trial-status'||value?.account!=='theallydamon'||!Array.isArray(value.jobs))return;
-    setPublisher({connected:true,granted:value.publishingGranted===true,block:value.publishingBlock||null});
-    setMessage(previous=>previous==='Publishing request sent. Waiting for the server to confirm.'?'':previous);
-    setData(d=>{try{const next=window.TrialReels.applyServerStatus(d.trialReels?.items||[],value.jobs);return JSON.stringify(next)===JSON.stringify(d.trialReels?.items||[])?d:{...d,trialReels:{...d.trialReels,items:next}};}catch{return d;}});
-  };window.addEventListener('message',receive);return()=>window.removeEventListener('message',receive);},[]);
-  const publishingCommand=(action,item)=>{setError('');if(!publisher.connected){setError('Connect publishing before sending this job.');return;}const target=publisherPopup.current&&!publisherPopup.current.closed?publisherPopup.current:publisherFrame.current?.contentWindow;target?.postMessage({type:'ally-trial-command',action,input:{job_id:item.publishingJobId,scheduled_at:item.plannedAt,caption:item.caption}},publisherOrigin);setMessage('Publishing request sent. Waiting for the server to confirm.');};
+  const importRef = useRef(null);
+  const publisherBridge = useTrialPublisher({
+    onStatus: jobs => {
+      setMessage(previous=>previous==='Publishing request sent. Waiting for the server to confirm.'?'':previous);
+      setData(current=>{
+        const existing = current.trialReels?.items || [];
+        const linked = new Map(existing.map(item=>[item.originalMediaId,item]));
+        const registry = current.content?.items || [];
+        try {
+          for (const job of jobs) {
+            if (job.id !== 'trial-'+job.originalMediaId) continue;
+            const item = linked.get(job.originalMediaId);
+            if (item) {
+              if (!item.sourceVideo?.sha256 && item.sourceVideo?.fileId===job.driveFileId && job.sourceSha256)
+                linked.set(job.originalMediaId,{...item,sourceVideo:{...item.sourceVideo,sha256:job.sourceSha256}});
+              continue;
+            }
+            try {
+              const skitId = registry.some(script=>script.id===job.skitId) ? job.skitId : null;
+              const record = T.create({
+                title:job.title, skitId, originalMediaId:job.originalMediaId, originalUrl:job.originalUrl,
+                originalPublishedAt:job.originalPublishedAt, caption:job.caption, priorTrial:"no", publishingJobId:job.id,
+                sourceVideo:{fileId:job.driveFileId,bytes:job.bytes,sha256:job.sourceSha256}
+              },registry);
+              linked.set(job.originalMediaId,record);
+            } catch {}
+          }
+          const next = T.applyServerStatus([...linked.values()],jobs);
+          return JSON.stringify(next)===JSON.stringify(existing) ? current : {...current,trialReels:{...current.trialReels,items:next}};
+        } catch { return current; }
+      });
+    },
+    onError: detail => { setMessage(''); setError(detail || 'The publisher could not confirm the change.'); }
+  });
+  const snapshot = publisherBridge.snapshot;
+  const publisherFresh = snapshot && Date.now()-snapshot.checkedAt <= TRIAL_SNAPSHOT_MAX_AGE;
+  const publisher = {granted:publisherFresh && snapshot.publishingGranted && !snapshot.publishingBlock};
+  const publisherLive = Boolean(publisher.granted);
+  const publisherLabel = publisherLive ? "Connected" : !snapshot ? "Syncing publishing status" : !publisherFresh ? "Last status expired"
+    : snapshot.publishingBlock ? "Publishing paused" : "Meta permission required";
+  const publisherHint = snapshot ? new Date(snapshot.checkedAt).toLocaleString("en-ZA",{timeZone:"Africa/Johannesburg"}) : "Status updates automatically.";
+  const publishingCommand = (action,item) => {
+    setError('');
+    if (publisherBridge.command(action,{job_id:item.publishingJobId,scheduled_at:item.plannedAt,caption:item.caption}))
+      setMessage('Publishing request sent. Waiting for the server to confirm.');
+    else setError('The calendar is synced. Opened the private publisher for this change. Retry after it has loaded.');
+  };
   const patchItems = fn => setData(d => ({...d, trialReels:{...d.trialReels, items:fn(d.trialReels?.items || [])}}));
   const patch = (id, fields) => patchItems(list => list.map(item => item.id === id ? {...item,...fields} : item));
   const run = fn => {setError("");setMessage("");try {fn();} catch(e){setError(e.message);}};
@@ -2681,19 +2876,77 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask }) {
   const importFile = async e => {const file=e.target.files?.[0];e.target.value='';if(!file)return;setError('');try{if(file.size>1000000)throw Error('Choose a library file smaller than 1 MB.');const raw=JSON.parse(await file.text());const next=T.importLibrary(items,raw,scripts);patchItems(current=>T.importLibrary(current,raw,scripts));setMessage('Library imported.');}catch(err){setError(err.message);}};
   const submitNew = e => {e.preventDefault();const f=new FormData(e.currentTarget);run(()=>{const raw={title:f.get('title'),skitId:f.get('skitId'),originalMediaId:f.get('originalMediaId'),originalUrl:f.get('originalUrl'),caption:f.get('caption'),sourceVideo:{fileId:f.get('fileId'),name:f.get('name')||'Video.mp4'},priorTrial:f.get('priorTrial')};const created=T.create(raw,scripts);if(items.some(i=>(created.skitId&&i.skitId===created.skitId)||i.originalMediaId===created.originalMediaId))throw Error('That skit or original reel is already in the library.');patchItems(current=>{if(current.some(i=>(created.skitId&&i.skitId===created.skitId)||i.originalMediaId===created.originalMediaId))return current;return [...current,created];});setAdd(false);setFocus(created.id);});};
   const metricTable = item => <div className="tr-table-scroll"><table className="tr-metrics"><thead><tr><th>Metric</th><th>Original lifetime</th><th>Trial</th></tr></thead><tbody>{[['Views','views'],['Reach','reach'],['Shares','shares'],['Saves','saved'],['Interactions','total_interactions'],['Followers gained','follows']].map(([label,key])=><tr key={key}><th>{label}</th><td>{number(item.originalMetrics?.[key])}</td><td>{item.trialMetrics?number(item.trialMetrics[key]):'Not measured'}</td></tr>)}<tr><th>Followers / 1,000 views</th><td>{T.followersPer1000(item.originalMetrics)?.toFixed(2) ?? 'Unavailable'}</td><td>{T.followersPer1000(item.trialMetrics)?.toFixed(2) ?? 'Not measured'}</td></tr></tbody></table><p className="tr-muted">Original measured: {item.originalMetrics?dateLabel(item.originalMetrics.asOf):'Not measured'}<br/>Trial measured: {item.trialMetrics?dateLabel(item.trialMetrics.asOf):'Not measured'}</p></div>;
-  const card = item => <article key={item.id} className="tr-card" draggable={!T.eligibility(item)} onDragStart={e=>e.dataTransfer.setData('text/plain',item.id)}><span className="tr-status">{item.status === 'scheduled' ? 'Queued for publishing' : item.status === 'planned' ? 'Planned, not queued' : item.status === 'posted' ? 'Trialled' : item.priorTrial==='yes'?'Already trialled':item.status}</span><h3><button className="tr-title" onClick={()=>setFocus(item.id)}>{item.title}</button></h3><p>{item.caption}</p><p className="tr-muted">{item.sourceVideo.width&&item.sourceVideo.height?`${item.sourceVideo.width} × ${item.sourceVideo.height} · `:''}{item.sourceVideo.bytes?`${(item.sourceVideo.bytes/1000000).toFixed(2)} MB`:''}</p><p className="tr-muted">Original: {item.originalPublishedAt?dateLabel(item.originalPublishedAt):'Date not linked'}</p><p className="tr-muted">{dateLabel(item.plannedAt)}{item.plannedAt?' SAST':''}</p><div className="tr-actions"><button onClick={()=>setFocus(item.id)}>Open reel</button><button disabled={!canReschedule(item)&&!!T.eligibility(item)} onClick={()=>openPlanner(item)}>{canReschedule(item)?'Reschedule':'Plan date'}</button></div></article>;
+  const card = item => <article key={item.id} className="tr-card" draggable={canReschedule(item)||!T.eligibility(item)} onDragStart={e=>e.dataTransfer.setData('text/plain',item.id)}><span className="tr-status">{item.status === 'scheduled' ? 'Queued for publishing' : item.status === 'planned' ? 'Planned, not queued' : item.status === 'posted' ? 'Trialled' : item.priorTrial==='yes'?'Already trialled':item.status}</span><h3><button className="tr-title" onClick={()=>setFocus(item.id)}>{item.title}</button></h3><p>{item.caption}</p><p className="tr-muted">{item.sourceVideo.width&&item.sourceVideo.height?`${item.sourceVideo.width} × ${item.sourceVideo.height} · `:''}{item.sourceVideo.bytes?`${(item.sourceVideo.bytes/1000000).toFixed(2)} MB`:''}</p><p className="tr-muted">Original: {item.originalPublishedAt?dateLabel(item.originalPublishedAt):'Date not linked'}</p><p className="tr-muted">{dateLabel(item.plannedAt)}{item.plannedAt?' SAST':''}</p><div className="tr-actions"><button onClick={()=>setFocus(item.id)}>Open reel</button><button disabled={!canReschedule(item)&&!!T.eligibility(item)} onClick={()=>openPlanner(item)}>{canReschedule(item)?'Reschedule':'Plan date'}</button></div></article>;
   const changeMonth = delta => {const d=new Date(month+'-01T12:00:00Z');d.setUTCMonth(d.getUTCMonth()+delta);setMonth(d.toISOString().slice(0,7));};
   const monthStart = new Date(month+'-01T12:00:00Z'), days=new Date(monthStart.getUTCFullYear(),monthStart.getUTCMonth()+1,0).getUTCDate(), padding=(monthStart.getUTCDay()+6)%7;
-  return <section className="tr-root" aria-label="Trial Reels">
-    <div className="tr-heading"><div><h2>Trial Reels</h2><p className="tr-muted">@theallydamon</p></div><div className="tr-actions"><button onClick={()=>setAdd(true)}>Add reel</button><button onClick={()=>importRef.current.click()}>Import library</button><input hidden type="file" accept="application/json,.json" ref={importRef} onChange={importFile} aria-label="Import Trial Reels library"/></div></div>
-    <div className="tr-notice">{!publisher.connected?'Live publishing status is unavailable in this view. Refresh status to see the latest queue.':!publisher.granted?'The publisher reports that Meta publishing permission is missing.':publisher.block?'Trial Reel publishing is paused. '+publisher.block:'Publishing connected. Scheduled reels are confirmed by the publisher.'} Sharing trials with followers stays manual.</div><button onClick={()=>{publisherPopup.current=window.open(publisherOrigin+'/trials','ally-trial-publishing','width=760,height=700');}}>{publisher.connected&&!publisher.granted?'Manage publishing permission':'Refresh publishing status'}</button><iframe hidden ref={publisherFrame} title="Private publishing status" src={publisherOrigin+'/trials/bridge'}/>
+  const scriptMap = new Map(scripts.map(script=>[script.id,script]));
+  const today = T.localTime(new Date().toISOString()).slice(0,10);
+  const byDay = new Map();
+  for (const item of items) {
+    if (!["scheduled","planned","posted"].includes(item.status)) continue;
+    if (q && !item.title.toLowerCase().includes(q.toLowerCase())) continue;
+    const when = item.status==="posted" ? item.postedAt : item.plannedAt;
+    const local = T.localTime(when);
+    if (!local.startsWith(month)) continue;
+    const day = local.slice(0,10);
+    if (!byDay.has(day)) byDay.set(day,[]);
+    byDay.get(day).push({item,time:local.slice(11)});
+  }
+  for (const events of byDay.values()) events.sort((a,b)=>a.time.localeCompare(b.time));
+  const performance = trialPerformanceRows(items,snapshot?.jobs||[],scriptMap)
+    .filter(row=>!q||row.title.toLowerCase().includes(q.toLowerCase()));
+  return <section className="tr-root creator-trials" aria-label="Trial Reels">
+    {publisherBridge.frame}
+    <header className="creator-workspace">
+      <div><span className="creator-status" data-live={publisherLive} title={publisherHint}>{publisherLabel}</span><h2 className="creator-title">Trial Reels</h2></div>
+      <div className="tr-actions">
+        {["Calendar","Library"].map(option=><button key={option} aria-pressed={view===option} onClick={()=>setView(option)}>{option}</button>)}
+        <button onClick={()=>setAdd(true)}>Add reel</button>
+        {view==="Library"&&<button onClick={()=>importRef.current.click()}>Import</button>}
+        <input hidden type="file" accept="application/json,.json" ref={importRef} onChange={importFile} aria-label="Import Trial Reels library"/>
+      </div>
+    </header>
     {!(selected||add||planner||postedForm||resultsForm)&&feedback()}
-    <div className="tr-summary">{[['Available',items.filter(i=>i.status==='available'&&!T.eligibility(i)).length],['Planned',items.filter(i=>['planned','scheduled'].includes(i.status)).length],['Trialled',items.filter(i=>i.status==='posted'||i.priorTrial==='yes').length]].map(([label,value])=><div key={label}><strong>{value}</strong><span>{label}</span></div>)}</div>
-    <div className="tr-toolbar"><div className="tr-actions">{['Library','Calendar','Results'].map(v=><button aria-pressed={view===v} key={v} onClick={()=>setView(v)}>{v}</button>)}</div><label>Show <select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All reels</option><option value="available">Available</option><option value="planned">Planned</option><option value="scheduled">Queued</option><option value="posted">Trialled</option></select></label></div>
-    {!items.length&&<p className="tr-empty">Add a video and link its original script to start the library.</p>}
-    {view==='Library'&&<div className="tr-grid">{visible.map(card)}</div>}
-    {view==='Calendar'&&<><div className="tr-toolbar"><button onClick={()=>changeMonth(-1)} aria-label="Previous month">Previous</button><h3>{monthStart.toLocaleDateString('en-ZA',{timeZone:'Africa/Johannesburg',month:'long',year:'numeric'})}</h3><button onClick={()=>changeMonth(1)} aria-label="Next month">Next</button></div><p className="tr-muted">South Africa time · Planned dates</p><div className="tr-calendar">{['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=><strong key={d}>{d}</strong>)}{Array.from({length:padding},(_,i)=><div key={'pad'+i}/>)}{Array.from({length:days},(_,i)=>{const day=month+'-'+String(i+1).padStart(2,'0');return <div key={day} className="tr-day" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const item=items.find(r=>r.id===e.dataTransfer.getData('text/plain'));if(item&&!T.eligibility(item))setPlanner({id:item.id,local:day+'T'+(T.localTime(item.plannedAt).slice(11)||'')});}}><span>{i+1}</span>{visible.filter(r=>r.plannedAt&&T.localTime(r.plannedAt).startsWith(day)).map(item=><button key={item.id} onClick={()=>setFocus(item.id)}>{T.localTime(item.plannedAt).slice(11)} {item.title}</button>)}</div>;})}</div></>}
-    {view==='Results'&&<div className="tr-grid">{visible.map(item=><article className="tr-card" key={item.id}><h3>{item.title}</h3>{metricTable(item)}<p className="tr-muted">{item.status==='posted'?'Trial posted '+dateLabel(item.postedAt):'Trial has not been posted.'}</p></article>)}</div>}
+    {view==="Library"&&<>
+      <div className="tr-toolbar"><label>Show <select value={filter} onChange={e=>setFilter(e.target.value)}>
+        <option value="all">All reels</option><option value="available">Available</option><option value="planned">Planned</option>
+        <option value="scheduled">Queued</option><option value="posted">Trialled</option>
+      </select></label></div>
+      <div className="tr-grid">{visible.map(card)}</div>
+    </>}
+    {view==="Calendar"&&<>
+      <section className="creator-calendar" aria-label="Content calendar">
+        <header className="creator-calendar-head">
+          <div><span className="creator-zone">SAST</span><h3>{monthStart.toLocaleDateString("en-ZA",{timeZone:"Africa/Johannesburg",month:"long",year:"numeric"})}</h3></div>
+          <div className="tr-actions">
+            <button onClick={()=>changeMonth(-1)} aria-label="Previous month">‹</button>
+            <button onClick={()=>setMonth(today.slice(0,7))}>Today</button>
+            <button onClick={()=>changeMonth(1)} aria-label="Next month">›</button>
+          </div>
+        </header>
+        <div className="tr-calendar">
+          {["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(day=><strong key={day}>{day}</strong>)}
+          {Array.from({length:padding},(_,index)=><div key={"pad"+index}/>)}
+          {Array.from({length:days},(_,index)=>{
+            const day=month+"-"+String(index+1).padStart(2,"0");
+            return <div key={day} className="tr-day" data-today={day===today}
+              onDragOver={event=>event.preventDefault()}
+              onDrop={event=>{
+                event.preventDefault();
+                const item=items.find(row=>row.id===event.dataTransfer.getData("text/plain"));
+                if(item&&(canReschedule(item)||!T.eligibility(item))) setPlanner({id:item.id,local:day+"T"+(T.localTime(item.plannedAt).slice(11)||"18:00"),reschedule:canReschedule(item)});
+              }}>
+              <span>{index+1}</span>
+              {(byDay.get(day)||[]).map(({item,time})=><button key={item.id} title={time+" · "+item.title} data-status={item.status} onClick={()=>setFocus(item.id)}>
+                <time>{time}</time><span>{item.title}</span>
+              </button>)}
+            </div>;
+          })}
+        </div>
+      </section>
+      <PerformanceDashboard rows={performance} scripts={scriptMap} title="Trial Reel performance"
+        openScript={id=>navigateToTask({id,navTab:"content",navSub:"content",navOpenId:id})}/>
+    </>}
     {selected&&<div className="tr-overlay" onClick={()=>setFocus(null)}><section role="dialog" aria-modal="true" aria-label="Trial reel details" className="tr-dialog" onClick={e=>e.stopPropagation()}><div className="tr-heading"><h2>{selected.title}</h2><button onClick={()=>setFocus(null)} aria-label="Close reel details">Close</button></div>{feedback()}<iframe title={'Video preview: '+selected.title} src={'https://drive.google.com/file/d/'+selected.sourceVideo.fileId+'/preview'} allow="fullscreen" className="tr-video"/><div className="tr-actions"><a href={link(selected.sourceVideo.fileId)} target="_blank" rel="noopener noreferrer">Open / download video</a><a href={selected.originalUrl} target="_blank" rel="noopener noreferrer">Original Instagram post</a><button disabled={!selected.skitId} onClick={()=>navigateToTask({id:selected.skitId,navTab:'content',navSub:'content',navOpenId:selected.skitId})}>{selected.skitId?'Open linked script':'Script not found in registry'}</button></div><label>Caption<textarea disabled={selected.status==='scheduled'} value={selected.caption} maxLength={2200} onChange={e=>patch(selected.id,{caption:e.target.value})}/></label><button onClick={()=>navigator.clipboard.writeText(selected.caption).then(()=>setMessage('Caption copied.')).catch(()=>setError('Could not copy. Select and copy the caption.'))}>Copy caption</button><label>Previous Trial Reel<select disabled={selected.status==='posted'||selected.status==='scheduled'} value={selected.priorTrial} onChange={e=>patch(selected.id,{priorTrial:e.target.value,...(e.target.value!=='no'?{status:'available',plannedAt:null}:{})})}><option value="unknown">Not confirmed</option><option value="no">Never trialled</option><option value="yes">Already trialled</option></select></label><p className="tr-muted">{dateLabel(selected.plannedAt)}{selected.plannedAt?' SAST':''}</p><div className="tr-actions"><button disabled={!canReschedule(selected)&&!!T.eligibility(selected)} onClick={()=>openPlanner(selected)}>{canReschedule(selected)?'Reschedule':'Plan date'}</button>{selected.plannedAt&&!['posted','scheduled'].includes(selected.status)&&<button onClick={()=>patch(selected.id,{plannedAt:null,status:'available'})}>Remove plan</button>}<button onClick={()=>setMessage(T.publishingCheck(selected).reason)}>Check publishing readiness</button>{selected.publishingJobId&&selected.plannedAt&&selected.status==='planned'&&<button disabled={!publisher.granted} onClick={()=>publishingCommand('queue',selected)}>Queue trial</button>}{selected.status==='scheduled'&&<button onClick={()=>publishingCommand('cancel',selected)}>Cancel publishing job</button>}{selected.publishError&&<p role="alert" className="tr-error">{selected.publishError}</p>}<button disabled={!!T.eligibility(selected)} onClick={()=>{setPostedForm(selected.id);setFocus(null);}}>Record posted trial</button>{selected.status==='posted'&&<button onClick={()=>{setResultsForm(selected.id);setFocus(null);}}>Record trial results</button>}</div>{selected.trialUrl&&<a href={selected.trialUrl} target="_blank" rel="noopener noreferrer">Open posted trial</a>}{metricTable(selected)}</section></div>}
     {add&&<div className="tr-overlay"><form className="tr-dialog" role="dialog" aria-modal="true" aria-label="Add Trial Reel" onSubmit={submitNew}><h2>Add Trial Reel</h2>{feedback()}<label>Video title (if script unavailable)<input name="title"/></label><label>Original script<select name="skitId"><option value="">No matching script yet</option>{scripts.map(s=><option value={s.id} key={s.id}>{s.title}</option>)}</select></label><label>Original reel ID<input name="originalMediaId" required inputMode="numeric"/></label><label>Original Instagram link<input name="originalUrl" required type="url"/></label><label>Drive video link<input name="fileId" required/></label><label>Video name<input name="name"/></label><label>Caption<textarea name="caption" maxLength={2200}/></label><label>Has this been trialled?<select name="priorTrial"><option value="unknown">Not confirmed</option><option value="no">No</option><option value="yes">Yes</option></select></label><div className="tr-actions"><button type="submit">Save reel</button><button type="button" onClick={()=>setAdd(false)}>Cancel</button></div></form></div>}
     {planner&&<div className="tr-overlay"><form className="tr-dialog" role="dialog" aria-modal="true" aria-label="Plan Trial Reel" onSubmit={e=>{e.preventDefault();run(()=>{const f=new FormData(e.currentTarget);const local=f.get('planDate')+'T'+f.get('planTime');const item=items.find(i=>i.id===planner.id);if(!item)throw Error('This trial is no longer in the library.');if(planner.reschedule){if(!canReschedule(item)||!publisher.granted)throw Error('Connect publishing and confirm the trial is still scheduled.');const planned=T.plan({...item,status:'available',serverState:null},local);publishingCommand('queue',{...item,plannedAt:planned.plannedAt});}else{const planned=T.plan(item,local);patch(planned.id,{plannedAt:planned.plannedAt,status:planned.status});setMessage('Planned date saved. This video has not been queued yet.');}setPlanner(null);});}}><h2>{planner.reschedule?"Reschedule Trial Reel":"Plan Trial Reel"}</h2>{feedback()}<p>{items.find(i=>i.id===planner.id)?.title}</p><label>Date · South Africa<input name="planDate" type="date" required defaultValue={planner.local.slice(0,10)}/></label><label>Time · South Africa<input name="planTime" type="time" required defaultValue={planner.local.slice(11)}/></label><p className="tr-notice">{planner.reschedule?"The queue will confirm the new publishing date.":"This saves a plan. Queue the video separately to enable automatic publishing."}</p><div className="tr-actions"><button type="submit" disabled={planner.reschedule&&!publisher.granted}>{planner.reschedule?"Save new publishing time":"Save planned date"}</button><button type="button" onClick={()=>setPlanner(null)}>Cancel</button></div></form></div>}
