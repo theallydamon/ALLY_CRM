@@ -113,6 +113,8 @@ html,body,#root{height:100%;margin:0;background:#0B0B0D;font-family:-apple-syste
 .perf-legend,.perf-bars,.perf-rank-list,.perf-skit-list { display:grid; gap:6px; }
 .perf-legend button,.perf-bars button { width:100%; text-align:left; padding:8px 9px; }
 .perf-legend button { display:grid; grid-template-columns:9px minmax(0,1fr) auto; gap:8px; align-items:center; font-size:.79rem; }
+.perf-legend .perf-unlinked { margin-top:4px; border-style:dashed; }
+.perf-unlinked i { background:#8b819f; }
 .perf-legend i { width:9px; height:9px; border-radius:50%; }
 .perf-legend b,.perf-bars b,.perf-rank b { font-family:var(--perf-code); color:inherit; font-variant-numeric:tabular-nums; }
 .perf-bars button { display:grid; grid-template-columns:1fr auto; gap:4px 9px; font-size:.82rem; }
@@ -2641,7 +2643,7 @@ function trialPerformanceRows(items, jobs, scripts) {
 function PerformanceDashboard({ rows, scripts, openScript, title = "Content performance", library = false, loading = false }) {
   const [metric, setMetric] = useState("shares"), [rate, setRate] = useState(false);
   const [scope, setScope] = useState("performance"), [topic, setTopic] = useState("");
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(false), [showUntitled, setShowUntitled] = useState(false);
   const data = React.useMemo(() => {
     const unique = new Map();
     for (const row of rows) {
@@ -2661,12 +2663,17 @@ function PerformanceDashboard({ rows, scripts, openScript, title = "Content perf
   };
   if (libraryMode) for (const script of scripts.values()) add(perfTopic(script.title,script),1);
   else for (const row of data) if (Number.isFinite(row[metric])) add(row.topic||"Unlinked reels",row[metric]);
-  const sorted = [...groups.values()].sort((a,b)=>b.sum-a.sum || a.name.localeCompare(b.name));
+  const measuredReels = data.filter(row=>Number.isFinite(row[metric]));
+  const unlinked = libraryMode ? 0 : measuredReels.filter(row=>!row.topic || row.topic==="Unlinked reels").length;
+  const classified = !libraryMode && measuredReels.length > unlinked;
+  const sorted = [...groups.values()].filter(group=>!classified || group.name!=="Unlinked reels")
+    .sort((a,b)=>b.sum-a.sum || a.name.localeCompare(b.name));
   const nonzero = sorted.filter(group => group.sum>0);
   const slices = nonzero.length > PERFORMANCE_COLORS.length
     ? [...nonzero.slice(0,8), ...[nonzero.slice(8)].map(rest=>({name:"Other topics", sum:rest.reduce((n,g)=>n+g.sum,0), groupNames:rest.map(g=>g.name)}))]
     : nonzero;
   const total = sorted.reduce((sum, group) => sum+group.sum,0);
+  const colorFor = name => PERFORMANCE_COLORS[Math.max(0,slices.findIndex(slice=>slice.name===name||slice.groupNames?.includes(name)))];
   let cursor=0;
   const stops = slices.map((slice,index)=> {
     const start=cursor;
@@ -2676,7 +2683,10 @@ function PerformanceDashboard({ rows, scripts, openScript, title = "Content perf
   const chosen = slices.find(slice=>slice.name===topic);
   const selected = chosen?.groupNames || (topic && groups.has(topic) ? [topic] : []);
   const inTopic = row => !selected.length || selected.includes(row.topic||"Unlinked reels");
-  const ranked = data.filter(row=>inTopic(row)&&Number.isFinite(score(row))).sort((a,b)=>score(b)-score(a));
+  const eligible = data.filter(row=>inTopic(row)&&Number.isFinite(score(row)));
+  const hasUntitled = eligible.some(row=>row.titleVerified===false);
+  const namedOnly = hasUntitled && !showUntitled && topic!=="Unlinked reels" && eligible.some(row=>row.titleVerified!==false);
+  const ranked = eligible.filter(row=>!namedOnly||row.titleVerified!==false).sort((a,b)=>score(b)-score(a));
   const unit = PERFORMANCE_METRICS[metric]+(rate&&metric!=="views"?" / 1,000 views":"");
   const totals = ["views","shares","likes","saved"].map(key => {
     const values = data.filter(inTopic).map(row=>row[key]).filter(Number.isFinite);
@@ -2712,12 +2722,13 @@ function PerformanceDashboard({ rows, scripts, openScript, title = "Content perf
         <div className="perf-pie-layout">
           <div className="perf-pie" role="img" aria-label={(libraryMode?"Skits":PERFORMANCE_METRICS[metric])+" split by topic"}
             style={{background:total?"conic-gradient("+stops.join(",")+")":"#343147"}}>
-            <div><strong>{total?thinNumber(total):total===0&&sorted.length?"0":"—"}</strong><span>{libraryMode?"Skits":PERFORMANCE_METRICS[metric]}</span></div>
+            <div><strong>{total?thinNumber(total):total===0&&sorted.length?"0":"—"}</strong><span>{libraryMode?"Skits":classified&&unlinked?"Linked "+PERFORMANCE_METRICS[metric].toLowerCase():PERFORMANCE_METRICS[metric]}</span></div>
           </div>
           <div className="perf-legend">
             {slices.map((slice,index)=><button key={slice.name} aria-pressed={topic===slice.name} onClick={()=>chooseTopic(slice.name)}>
-              <i style={{background:PERFORMANCE_COLORS[index]}}/><span>{slice.name}</span><b title={performanceNumber(slice.sum)}>{Math.round(slice.sum/total*100)}%</b>
+              <i style={{background:PERFORMANCE_COLORS[index]}}/><span>{slice.name}</span><b title={performanceNumber(slice.sum)}>{slice.sum/total<.01?"<1":Math.round(slice.sum/total*100)}%</b>
             </button>)}
+            {classified&&unlinked>0&&<button className="perf-unlinked" aria-pressed={topic==="Unlinked reels"} onClick={()=>chooseTopic("Unlinked reels")}><i/><span>Unlinked reels</span><b>{unlinked}</b></button>}
             {!slices.length&&<p>{loading?"Loading metrics…":"No measured totals yet"}</p>}
           </div>
         </div>
@@ -2728,15 +2739,18 @@ function PerformanceDashboard({ rows, scripts, openScript, title = "Content perf
       </div> : <div className="perf-secondary">
         <div className="perf-panel-title"><h3>Topic performance</h3><button aria-pressed={rate} disabled={metric==="views"} onClick={()=>setRate(!rate)}>Per 1,000 views</button></div>
         <p>Median {unit.toLowerCase()} per reel</p>
-        <div className="perf-bars">{medians.filter(inTopicMedian).slice(0,7).map((row,index)=><button key={row.name}
-          aria-pressed={topic===row.name} onClick={()=>chooseTopic(row.name)} style={{"--bar":row.value/(medians[0]?.value||1)*100+"%","--accent":PERFORMANCE_COLORS[index]}}>
+        <div className="perf-bars">{medians.filter(row=>inTopicMedian(row) && (!classified||row.name!=="Unlinked reels"||topic===row.name)).slice(0,7).map(row=><button key={row.name}
+          aria-pressed={topic===row.name} onClick={()=>chooseTopic(row.name)} style={{"--bar":row.value/(medians[0]?.value||1)*100+"%","--accent":colorFor(row.name)}}>
           <span>{row.name}<small>{row.count} {row.count===1?"reel":"reels"}</small></span><b>{performanceNumber(row.value)}</b><i/>
         </button>)}</div>
         {!medians.length&&<p>{loading?"Loading metrics…":"No measured reels yet"}</p>}
       </div>}
     </div>
     {!libraryMode&&<div className="perf-rank">
-      <div className="perf-panel-title"><h3>Top reels <span>{unit}</span></h3>{ranked.length>6&&<button aria-expanded={all} onClick={()=>setAll(!all)}>{all?"Show top six":"All "+ranked.length+" reels"}</button>}</div>
+      <div className="perf-panel-title"><h3>{namedOnly?"Top titled reels":"Top reels"} <span>{unit}</span></h3><div className="perf-segments">
+        {hasUntitled&&topic!=="Unlinked reels"&&<button aria-pressed={showUntitled} onClick={()=>{setShowUntitled(!showUntitled);setAll(false);}}>Include untitled</button>}
+        {ranked.length>6&&<button aria-expanded={all} onClick={()=>setAll(!all)}>{all?"Show top six":"All "+ranked.length+" reels"}</button>}
+      </div></div>
       <div className="perf-rank-list">{ranked.slice(0,all?undefined:6).map((row,index)=><article key={row.id} style={{"--bar":score(row)/(score(ranked[0])||1)*100+"%"}}>
         <span className="perf-place">{String(index+1).padStart(2,"0")}</span><div className="perf-reel-name">
           {perfReelLink(row.url)?<a href={row.url} target="_blank" rel="noopener noreferrer">{row.title}</a>:<strong>{row.title}</strong>}
@@ -2794,8 +2808,9 @@ function ContentInsightsModule({data, q = "", registry, navigateToTask}) {
     const skitId = scripts.has(post.skitId)?post.skitId:match?.skitId;
     const script = scripts.get(skitId);
     const stamp = Number.isFinite(A.asDay(post.published)) ? new Date(A.asDay(post.published)).toISOString().slice(0,10) : post.id;
-    const title = cleanReelTitle(script?.title) || cleanReelTitle(match?.title) || "Untitled reel · "+stamp;
-    return {...post, skitId, title, topic:script||match?perfTopic(title,script):"Unlinked reels"};
+    const verifiedCover = /^Verified on-screen title$/i.test(post.match) ? cleanReelTitle(post.title) : "";
+    const title = cleanReelTitle(script?.title) || cleanReelTitle(match?.title) || verifiedCover || "Untitled reel · "+stamp;
+    return {...post, skitId, title, titleVerified:Boolean(script||match||verifiedCover), topic:script||match||verifiedCover?perfTopic(title,script):"Unlinked reels"};
   }).filter(row=>!query||[row.title,row.topic].some(value=>value.toLowerCase().includes(query)));
   return <section className="ci perf-page" aria-label="Content Insights">
     {frame}
