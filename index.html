@@ -2654,12 +2654,12 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask }) {
   const [error, setError] = useState(""), [message, setMessage] = useState("");
   const [month, setMonth] = useState(() => T.localTime(new Date().toISOString()).slice(0,7));
   const importRef = useRef(null), publisherFrame = useRef(null), publisherPopup = useRef(null);
-  const [publisher, setPublisher] = useState({connected:false,granted:false});
+  const [publisher, setPublisher] = useState({connected:false,granted:false,block:null});
   const publisherOrigin = TRIAL_PUBLISHER_ORIGIN;
   useEffect(()=>{const receive=e=>{if(e.origin!==publisherOrigin||(e.source!==publisherFrame.current?.contentWindow&&e.source!==publisherPopup.current))return;
     if(e.data?.type==='ally-trial-error'){setMessage('');setError(e.data.error||'Publishing operation failed.');return;}
     const value=e.data?.data;if(e.data?.type!=='ally-trial-status'||value?.account!=='theallydamon'||!Array.isArray(value.jobs))return;
-    setPublisher({connected:true,granted:value.publishingGranted===true});
+    setPublisher({connected:true,granted:value.publishingGranted===true,block:value.publishingBlock||null});
     setMessage(previous=>previous==='Publishing request sent. Waiting for the server to confirm.'?'':previous);
     setData(d=>{try{const next=window.TrialReels.applyServerStatus(d.trialReels?.items||[],value.jobs);return JSON.stringify(next)===JSON.stringify(d.trialReels?.items||[])?d:{...d,trialReels:{...d.trialReels,items:next}};}catch{return d;}});
   };window.addEventListener('message',receive);return()=>window.removeEventListener('message',receive);},[]);
@@ -2686,7 +2686,7 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask }) {
   const monthStart = new Date(month+'-01T12:00:00Z'), days=new Date(monthStart.getUTCFullYear(),monthStart.getUTCMonth()+1,0).getUTCDate(), padding=(monthStart.getUTCDay()+6)%7;
   return <section className="tr-root" aria-label="Trial Reels">
     <div className="tr-heading"><div><h2>Trial Reels</h2><p className="tr-muted">@theallydamon</p></div><div className="tr-actions"><button onClick={()=>setAdd(true)}>Add reel</button><button onClick={()=>importRef.current.click()}>Import library</button><input hidden type="file" accept="application/json,.json" ref={importRef} onChange={importFile} aria-label="Import Trial Reels library"/></div></div>
-    <div className="tr-notice">{publisher.granted?'Publishing connected. Plans become publishing jobs only after you queue them.':'Publishing is not connected or still needs Meta approval. Calendar dates are plans only.'} Sharing trials with followers stays manual.</div><button onClick={()=>{publisherPopup.current=window.open(publisherOrigin+'/trials','ally-trial-publishing','width=760,height=700');}}>Connect publishing / refresh status</button><iframe hidden ref={publisherFrame} title="Private publishing status" src={publisherOrigin+'/trials/bridge'}/>
+    <div className="tr-notice">{!publisher.connected?'Live publishing status is unavailable in this view. Refresh status to see the latest queue.':!publisher.granted?'The publisher reports that Meta publishing permission is missing.':publisher.block?'Trial Reel publishing is paused. '+publisher.block:'Publishing connected. Scheduled reels are confirmed by the publisher.'} Sharing trials with followers stays manual.</div><button onClick={()=>{publisherPopup.current=window.open(publisherOrigin+'/trials','ally-trial-publishing','width=760,height=700');}}>{publisher.connected&&!publisher.granted?'Manage publishing permission':'Refresh publishing status'}</button><iframe hidden ref={publisherFrame} title="Private publishing status" src={publisherOrigin+'/trials/bridge'}/>
     {!(selected||add||planner||postedForm||resultsForm)&&feedback()}
     <div className="tr-summary">{[['Available',items.filter(i=>i.status==='available'&&!T.eligibility(i)).length],['Planned',items.filter(i=>['planned','scheduled'].includes(i.status)).length],['Trialled',items.filter(i=>i.status==='posted'||i.priorTrial==='yes').length]].map(([label,value])=><div key={label}><strong>{value}</strong><span>{label}</span></div>)}</div>
     <div className="tr-toolbar"><div className="tr-actions">{['Library','Calendar','Results'].map(v=><button aria-pressed={view===v} key={v} onClick={()=>setView(v)}>{v}</button>)}</div><label>Show <select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All reels</option><option value="available">Available</option><option value="planned">Planned</option><option value="scheduled">Queued</option><option value="posted">Trialled</option></select></label></div>
