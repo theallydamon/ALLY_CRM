@@ -152,6 +152,13 @@ html,body,#root{height:100%;margin:0;background:#0B0B0D;font-family:-apple-syste
 .creator-calendar .tr-day button[data-status="posted"] { background:#5ce2c530; border-color:#5ce2c5; }
 .creator-calendar .tr-day button[data-status="planned"] { background:#f7cc7528; border-color:#f7cc75; }
 .creator-calendar .tr-day button time { display:block; margin-bottom:2px; color:#e5d8ff; font:.68rem var(--perf-code); }
+.content-plan-legend{display:flex;flex-wrap:wrap;gap:8px 14px;margin:0 0 14px;font-size:.76rem;color:#e5d8ff}
+.content-plan-legend span[data-kind]{border-left:3px solid #c6adff;padding-left:7px}
+.content-plan-legend span[data-kind="fresh"]{border-color:#54d9b3}
+.content-plan-legend span[data-kind="regular"]{border-color:#f7cc75}
+.creator-calendar .tr-day button[data-kind="fresh"]{border-color:#54d9b3;background:#54d9b326}
+.creator-calendar .tr-day button[data-kind="regular"]{border-color:#f7cc75;background:#f7cc7528}
+.creator-calendar .tr-day button[data-kind="trial"][data-status="planned"]{border-color:#c6adff;background:#c6adff20}
 .creator-calendar .tr-day button span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; overflow-wrap:anywhere; }
 @media(max-width:1020px) { .perf-overview { grid-template-columns:minmax(0,1fr); } .perf-pie { max-width:330px; } }
 @media(max-width:600px) {
@@ -630,7 +637,7 @@ const cardSoft = { background: C.soft, border: `1px solid ${LINE}`, backdropFilt
 const MODULES = {
   overview:  { icon: "home",      label: "HOME",       accent: C.accent, bg: C.accentBg },
   mama:      { icon: "mama",      label: "MAMA",       accent: C.accent, bg: C.accentBg },
-  trialReels: { icon: "content", label: "TRIAL REELS", accent: C.accent, bg: C.accentBg },
+  trialReels: { icon: "content", label: "CONTENT CALENDAR", accent: C.accent, bg: C.accentBg },
   content:   { icon: "content",   label: "CONTENT",    accent: C.accent, bg: C.accentBg },
   brandContent: { icon: "deals", label: "BRAND DEALS", accent: C.accent, bg: C.accentBg },
   musicContent: { icon: "music", label: "MUSIC CONTENT", accent: C.accent, bg: C.accentBg },
@@ -2932,11 +2939,58 @@ function ContentInsightsModule({data, q = "", registry, navigateToTask}) {
   </section>;
 }
 
-function TrialReelsModule({ data, setData, q = "", navigateToTask }) {
+function parseContentPlan(values) {
+  const rows = Array.isArray(values) ? values.slice(1) : [];
+  const seen = new Set();
+  return rows.flatMap(row => {
+    const [date,time,kind,title,status,code,url,originalDate,views,reason,platforms] = row.map(v=>String(v??"").trim());
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^\d{2}:\d{2}$/.test(time)||!["Fresh skit","Regular repost","Trial Reel"].includes(kind)||!title) return [];
+    const isFresh = kind==="Fresh skit";
+    const safeUrl = /^[A-Za-z0-9_-]{5,30}$/.test(code||"") && url === "https://www.instagram.com/reel/"+code+"/" ? url : "";
+    if(!isFresh&&!safeUrl) return [];
+    const id = isFresh ? "fresh-"+date+"-"+time : "plan-"+code;
+    if (seen.has(id)) return [];
+    seen.add(id);
+    return [{id,date,time,kind,title,status,code,url:safeUrl,originalDate,views,reason,platforms}];
+  });
+}
+function mergeContentPlan(plan, scripts, trialItems, jobs, month, query) {
+  const search = String(query||"").toLowerCase();
+  const matches = title=>!search||String(title||"").toLowerCase().includes(search);
+  const short = url=>String(url||"").match(/instagram\.com\/reel\/([A-Za-z0-9_-]+)/)?.[1]||"";
+  const liveTrials = new Set([...trialItems.filter(i=>["scheduled","planned","posted"].includes(i.status)),...jobs.filter(i=>["scheduled","posted","publishing","awaiting_confirmation"].includes(i.status))].map(i=>short(i.originalUrl)).filter(Boolean));
+  const freshDates = new Set();
+  const fresh = scripts.flatMap(item=>{
+    const date = String(item.scheduledFor||"").slice(0,10);
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||item.schedOff||!date.startsWith(month)) return [];
+    freshDates.add(date);
+    return matches(item.title)?[{id:"script-"+item.id,scriptId:item.id,date,time:"",kind:"Fresh skit",title:item.title,status:item.status==="Posted"?"Posted":"Scheduled in CRM"}]:[];
+  });
+  return [...fresh,...plan.filter(row=>row.date.startsWith(month)&&matches(row.title)&&!(row.kind==="Trial Reel"&&liveTrials.has(row.code))&&!(row.kind==="Fresh skit"&&freshDates.has(row.date)))];
+}
+function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go }) {
   const T = window.TrialReels;
   const items = data.trialReels?.items || [];
   const scripts = data.content?.items || [];
   const [view, setView] = useState("Calendar"), [filter, setFilter] = useState("all");
+  const [contentPlan,setContentPlan] = useState([]), [planError,setPlanError] = useState(""), [planDetail,setPlanDetail] = useState(null);
+  useEffect(()=>{
+    if (!registry?.active) {setContentPlan([]);setPlanError("");return;}
+    let cancelled=false, busy=false;
+    const refresh=async()=>{
+      if(busy||document.hidden)return;
+      busy=true;
+      try {
+        const result=await registry.sheetFetch("values/"+encodeURIComponent("'Content Plan'!A1:K500")+"?valueRenderOption=FORMATTED_VALUE");
+        if(!cancelled){setContentPlan(parseContentPlan(result.values));setPlanError("");}
+      } catch(e) {if(!cancelled)setPlanError("Content plan unavailable. Existing Trial Reel jobs remain visible.");}
+      finally {busy=false;}
+    };
+    refresh();
+    window.addEventListener("focus",refresh);
+    const timer=setInterval(refresh,5*60000);
+    return ()=>{cancelled=true;clearInterval(timer);window.removeEventListener("focus",refresh);};
+  },[registry?.active,registry?.sheetFetch]);
   const [focus, setFocus] = useState(null), [add, setAdd] = useState(false), [planner, setPlanner] = useState(null), [postedForm, setPostedForm] = useState(null), [resultsForm, setResultsForm] = useState(null);
   const [error, setError] = useState(""), [message, setMessage] = useState("");
   const [month, setMonth] = useState(() => T.localTime(new Date().toISOString()).slice(0,7));
@@ -3020,13 +3074,17 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask }) {
     if (!byDay.has(day)) byDay.set(day,[]);
     byDay.get(day).push({item,time:local.slice(11)});
   }
+  for (const entry of mergeContentPlan(contentPlan,scripts,items,snapshot?.jobs||[],month,q)) {
+    if(!byDay.has(entry.date)) byDay.set(entry.date,[]);
+    byDay.get(entry.date).push({entry,time:entry.time});
+  }
   for (const events of byDay.values()) events.sort((a,b)=>a.time.localeCompare(b.time));
   const performance = trialPerformanceRows(items,snapshot?.jobs||[],scriptMap)
     .filter(row=>!q||row.title.toLowerCase().includes(q.toLowerCase()));
-  return <section className="tr-root creator-trials" aria-label="Trial Reels">
+  return <section className="tr-root creator-trials" aria-label="Content Calendar">
     {publisherBridge.frame}
     <header className="creator-workspace">
-      <div><span className="creator-status" data-live={publisherLive} title={publisherHint}>{publisherLabel}</span><h2 className="creator-title">Trial Reels</h2></div>
+      <div><span className="creator-status" data-live={publisherLive} title={publisherHint}>{publisherLabel}</span><h2 className="creator-title">Content Calendar</h2></div>
       <div className="tr-actions">
         {["Calendar","Library"].map(option=><button key={option} aria-pressed={view===option} onClick={()=>setView(option)}>{option}</button>)}
         <button onClick={()=>setAdd(true)}>Add reel</button>
@@ -3043,6 +3101,8 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask }) {
       <div className="tr-grid">{visible.map(card)}</div>
     </>}
     {view==="Calendar"&&<>
+      {planError&&<p className="tr-error" role="alert">{planError}</p>}
+      {!registry?.active&&<p className="tr-muted">Connect the Skit Registry to see the repost plan. Live trials remain visible.</p>}
       <section className="creator-calendar" aria-label="Content calendar">
         <header className="creator-calendar-head">
           <div><span className="creator-zone">SAST</span><h3>{monthStart.toLocaleDateString("en-ZA",{timeZone:"Africa/Johannesburg",month:"long",year:"numeric"})}</h3></div>
@@ -3052,6 +3112,7 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask }) {
             <button onClick={()=>changeMonth(1)} aria-label="Next month">›</button>
           </div>
         </header>
+        <div className="content-plan-legend" aria-label="Calendar legend"><span data-kind="fresh">Fresh skit</span><span data-kind="regular">Regular repost</span><span data-kind="trial">Trial Reel</span><span>Plan only ≠ queued</span></div>
         <div className="tr-calendar">
           {["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(day=><strong key={day}>{day}</strong>)}
           {Array.from({length:padding},(_,index)=><div key={"pad"+index}/>)}
@@ -3065,8 +3126,10 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask }) {
                 if(item&&(canReschedule(item)||!T.eligibility(item))) setPlanner({id:item.id,local:day+"T"+(T.localTime(item.plannedAt).slice(11)||"18:00"),reschedule:canReschedule(item)});
               }}>
               <span>{index+1}</span>
-              {(byDay.get(day)||[]).map(({item,time})=><button key={item.id} title={time+" · "+item.title} data-status={item.status} onClick={()=>setFocus(item.id)}>
-                <time>{time}</time><span>{item.title}</span>
+              {(byDay.get(day)||[]).map(({item,entry,time})=>item?<button key={item.id} title={time+" · Trial Reel · "+item.title+" · "+item.status} data-kind="trial" data-status={item.status} onClick={()=>setFocus(item.id)}>
+                <time>{time} · Trial · {item.status==="scheduled"?"Queued":item.status==="posted"?"Posted":"Planned"}</time><span>{item.title}</span>
+              </button>:<button key={entry.id} data-kind={entry.kind==="Fresh skit"?"fresh":entry.kind==="Regular repost"?"regular":"trial"} data-status="planned" title={entry.title+" · "+entry.status} onClick={()=>entry.scriptId?navigateToTask({id:entry.scriptId,navTab:"content",navSub:"content",navOpenId:entry.scriptId}):entry.kind==="Fresh skit"?go("content"):setPlanDetail(entry)}>
+                <time>{time?time+" · ":""}{entry.kind==="Fresh skit"?"Fresh":entry.kind==="Regular repost"?"Repost":"Trial"} · {entry.scriptId?entry.status:entry.kind==="Fresh skit"?"Deadline":"Plan only"}</time><span>{entry.title}</span>
               </button>)}
             </div>;
           })}
@@ -3075,6 +3138,7 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask }) {
       <PerformanceDashboard rows={performance} scripts={scriptMap} title="Trial Reel performance"
         openScript={id=>navigateToTask({id,navTab:"content",navSub:"content",navOpenId:id})}/>
     </>}
+    {planDetail&&<div className="tr-overlay" onClick={()=>setPlanDetail(null)}><section role="dialog" aria-modal="true" aria-label="Content plan details" className="tr-dialog" onClick={e=>e.stopPropagation()}><div className="tr-heading"><h2>{planDetail.title}</h2><button onClick={()=>setPlanDetail(null)}>Close</button></div><p><strong>{planDetail.kind}</strong> · {planDetail.date} {planDetail.time} SAST</p><p>{planDetail.status}</p><p>Original: {planDetail.originalDate} · {planDetail.views} views</p><p>{planDetail.reason}</p><p>Platforms: {planDetail.platforms}</p><div className="tr-actions"><a href={planDetail.url} target="_blank" rel="noopener noreferrer">View original</a><a href={"https://docs.google.com/spreadsheets/d/"+SKIT_REGISTRY_ID+"/edit#gid=91227001"} target="_blank" rel="noopener noreferrer">Edit private plan</a></div></section></div>}
     {selected&&<div className="tr-overlay" onClick={()=>setFocus(null)}><section role="dialog" aria-modal="true" aria-label="Trial reel details" className="tr-dialog" onClick={e=>e.stopPropagation()}><div className="tr-heading"><h2>{selected.title}</h2><button onClick={()=>setFocus(null)} aria-label="Close reel details">Close</button></div>{feedback()}<iframe title={'Video preview: '+selected.title} src={'https://drive.google.com/file/d/'+selected.sourceVideo.fileId+'/preview'} allow="fullscreen" className="tr-video"/><div className="tr-actions"><a href={link(selected.sourceVideo.fileId)} target="_blank" rel="noopener noreferrer">Open / download video</a><a href={selected.originalUrl} target="_blank" rel="noopener noreferrer">Original Instagram post</a><button disabled={!selected.skitId} onClick={()=>navigateToTask({id:selected.skitId,navTab:'content',navSub:'content',navOpenId:selected.skitId})}>{selected.skitId?'Open linked script':'Script not found in registry'}</button></div><label>Caption<textarea disabled={selected.status==='scheduled'} value={selected.caption} maxLength={2200} onChange={e=>patch(selected.id,{caption:e.target.value})}/></label><button onClick={()=>navigator.clipboard.writeText(selected.caption).then(()=>setMessage('Caption copied.')).catch(()=>setError('Could not copy. Select and copy the caption.'))}>Copy caption</button><label>Previous Trial Reel<select disabled={selected.status==='posted'||selected.status==='scheduled'} value={selected.priorTrial} onChange={e=>patch(selected.id,{priorTrial:e.target.value,...(e.target.value!=='no'?{status:'available',plannedAt:null}:{})})}><option value="unknown">Not confirmed</option><option value="no">Never trialled</option><option value="yes">Already trialled</option></select></label><p className="tr-muted">{dateLabel(selected.plannedAt)}{selected.plannedAt?' SAST':''}</p><div className="tr-actions"><button disabled={!canReschedule(selected)&&!!T.eligibility(selected)} onClick={()=>openPlanner(selected)}>{canReschedule(selected)?'Reschedule':'Plan date'}</button>{selected.plannedAt&&!['posted','scheduled'].includes(selected.status)&&<button onClick={()=>patch(selected.id,{plannedAt:null,status:'available'})}>Remove plan</button>}<button onClick={()=>setMessage(T.publishingCheck(selected).reason)}>Check publishing readiness</button>{selected.publishingJobId&&selected.plannedAt&&selected.status==='planned'&&<button disabled={!publisher.granted} onClick={()=>publishingCommand('queue',selected)}>Queue trial</button>}{selected.status==='scheduled'&&<button onClick={()=>publishingCommand('cancel',selected)}>Cancel publishing job</button>}{selected.publishError&&<p role="alert" className="tr-error">{selected.publishError}</p>}<button disabled={!!T.eligibility(selected)} onClick={()=>{setPostedForm(selected.id);setFocus(null);}}>Record posted trial</button>{selected.status==='posted'&&<button onClick={()=>{setResultsForm(selected.id);setFocus(null);}}>Record trial results</button>}</div>{selected.trialUrl&&<a href={selected.trialUrl} target="_blank" rel="noopener noreferrer">Open posted trial</a>}{metricTable(selected)}</section></div>}
     {add&&<div className="tr-overlay"><form className="tr-dialog" role="dialog" aria-modal="true" aria-label="Add Trial Reel" onSubmit={submitNew}><h2>Add Trial Reel</h2>{feedback()}<label>Video title (if script unavailable)<input name="title"/></label><label>Original script<select name="skitId"><option value="">No matching script yet</option>{scripts.map(s=><option value={s.id} key={s.id}>{s.title}</option>)}</select></label><label>Original reel ID<input name="originalMediaId" required inputMode="numeric"/></label><label>Original Instagram link<input name="originalUrl" required type="url"/></label><label>Drive video link<input name="fileId" required/></label><label>Video name<input name="name"/></label><label>Caption<textarea name="caption" maxLength={2200}/></label><label>Has this been trialled?<select name="priorTrial"><option value="unknown">Not confirmed</option><option value="no">No</option><option value="yes">Yes</option></select></label><div className="tr-actions"><button type="submit">Save reel</button><button type="button" onClick={()=>setAdd(false)}>Cancel</button></div></form></div>}
     {planner&&<div className="tr-overlay"><form className="tr-dialog" role="dialog" aria-modal="true" aria-label="Plan Trial Reel" onSubmit={e=>{e.preventDefault();run(()=>{const f=new FormData(e.currentTarget);const local=f.get('planDate')+'T'+f.get('planTime');const item=items.find(i=>i.id===planner.id);if(!item)throw Error('This trial is no longer in the library.');if(planner.reschedule){if(!canReschedule(item)||!publisher.granted)throw Error('Connect publishing and confirm the trial is still scheduled.');const planned=T.plan({...item,status:'available',serverState:null},local);publishingCommand('queue',{...item,plannedAt:planned.plannedAt});}else{const planned=T.plan(item,local);patch(planned.id,{plannedAt:planned.plannedAt,status:planned.status});setMessage('Planned date saved. This video has not been queued yet.');}setPlanner(null);});}}><h2>{planner.reschedule?"Reschedule Trial Reel":"Plan Trial Reel"}</h2>{feedback()}<p>{items.find(i=>i.id===planner.id)?.title}</p><label>Date · South Africa<input name="planDate" type="date" required defaultValue={planner.local.slice(0,10)}/></label><label>Time · South Africa<input name="planTime" type="time" required defaultValue={planner.local.slice(11)}/></label><p className="tr-notice">{planner.reschedule?"The queue will confirm the new publishing date.":"This saves a plan. Queue the video separately to enable automatic publishing."}</p><div className="tr-actions"><button type="submit" disabled={planner.reschedule&&!publisher.granted}>{planner.reschedule?"Save new publishing time":"Save planned date"}</button><button type="button" onClick={()=>setPlanner(null)}>Cancel</button></div></form></div>}
@@ -4441,7 +4505,7 @@ if (mChanged) setMama((prev) => ({ ...prev, tasks: adminTasks, creators }));
               )}
               {tab === "overview" && <PersonalModule ally={ally} mama={mama} go={goFromHome} setAlly={setAlly} setMama={setMama} q={q} navRequest={navRequest} navigateToTask={navigateToTask} completeTask={completeTask} cal={cal} onSchedule={scheduleTask} onMove={moveScheduled} onResize={resizeScheduled} onUnschedule={unscheduleTask} onDeleteEvent={deleteOrphanEvent} syncTick={syncTick} profile={profile} />}
               {tab === "content" && <ContentModule pipeline={tab} data={ally} setData={setAlly} q={q} navRequest={navRequest} onContentSchedule={syncContentCalendar} registry={registry} />}
-              {tab === "trialReels" && <TrialReelsModule data={ally} setData={setAlly} q={q} navigateToTask={navigateToTask} />}
+              {tab === "trialReels" && <TrialReelsModule data={ally} setData={setAlly} q={q} navigateToTask={navigateToTask} registry={registry} go={go} />}
               {tab === "insights" && profile.id === "personal" && <ContentInsightsModule data={ally} q={q} registry={registry} navigateToTask={navigateToTask} go={go} />}
               {tab === "lifeAdmin" && <LifeAdminModule data={ally} setData={setAlly} q={q} />}
               {["brandContent", "deals"].includes(tab) && <DealsModule data={ally} setData={setAlly} q={q} navRequest={navRequest} onContentSchedule={syncContentCalendar} registry={registry} />}
