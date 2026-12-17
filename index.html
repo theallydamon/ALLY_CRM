@@ -2742,13 +2742,13 @@ function useTrialPublisher({onStatus, onError}) {
     src={bridgeRevision ? TRIAL_PUBLISHER_ORIGIN+"/trials/bridge?refresh="+bridgeRevision : undefined}/>};
 }
 
-const PERFORMANCE_METRICS = {views:"Views", shares:"Shares", likes:"Likes", saved:"Saves", comments:"Comments", follows:"Followers gained"};
+const PERFORMANCE_METRICS = {views:"Views", shares:"Shares", likes:"Likes", saved:"Saves", comments:"Comments", follows:"Followers gained", reach:"Accounts reached (per upload)", watchMinutes:"Watch time (minutes)"};
 const PERFORMANCE_COLORS = ["#af94ff","#5ce2c5","#ff8fbb","#f7cc75","#7fb5ff","#f29b7a","#a6de83","#b2add1","#69d5ff"];
 const performanceNumber = value => Number.isFinite(value) ? value.toLocaleString("en-ZA",{maximumFractionDigits:1}) : "—";
 const thinNumber = value => new Intl.NumberFormat("en-ZA",{notation:"compact",maximumFractionDigits:1}).format(value);
 const cleanReelTitle = title => typeof title === "string" ? title.replace(/^\s*#\d+\s*[—–-]\s*/,"").replace(/:\s*$/,"").trim() : "";
 const perfTopic = (title, script) => window.ContentInsights.topicFor(title,script?.desc || script?.description || "");
-const perfReelLink = url => window.ContentInsights.shortcode(url) ? url : undefined;
+const perfReelLink = url => window.ContentInsights.shortcode(url) || /^https:\/\/www\.tiktok\.com\/@theallydamon\/video\/\d+$/.test(url||"") || /^https:\/\/www\.youtube\.com\/shorts\/[\w-]{11}$/.test(url||"") ? url : undefined;
 
 function trialPerformanceRows(items, jobs, scripts, posts) {
   const byCode = new Map(posts.map(post=>[post.id,post]));
@@ -2765,8 +2765,8 @@ function trialPerformanceRows(items, jobs, scripts, posts) {
     });
 }
 
-function PerformanceDashboard({ rows, scripts, openScript, title = "Content performance", loading = false }) {
-  const [metric, setMetric] = useState("shares"), [rate, setRate] = useState(false);
+function PerformanceDashboard({ rows, scripts, openScript, title = "Content performance", loading = false, platform="instagram" }) {
+  const [metric, setMetric] = useState(platform==="youtube"?"views":"shares"), [rate, setRate] = useState(false);
   const [topic, setTopic] = useState("");
   const [selected,setSelected]=useState([]);
   const [all, setAll] = useState(false);
@@ -2805,7 +2805,8 @@ function PerformanceDashboard({ rows, scripts, openScript, title = "Content perf
   const selectedRows = data.filter(inTopic);
   const ranked = selectedRows.slice().sort((a,b)=>(Number.isFinite(score(b))?score(b):-1)-(Number.isFinite(score(a))?score(a):-1));
   const unit = PERFORMANCE_METRICS[metric]+(rate&&metric!=="views"?" / 1,000 views":"");
-  const totals = ["views","shares","likes","saved","comments","follows"].map(key => {
+  const displayedMetrics = ["views","shares","likes","saved","comments","follows",...(["instagram","tiktok"].includes(platform)?["reach"]:[]),...(platform==="tiktok"?["watchMinutes"]:[])];
+  const totals = displayedMetrics.map(key => {
     const values = selectedRows.map(row=>row[key]).filter(Number.isFinite);
     return [key, values.length ? values.reduce((sum,n)=>sum+n,0) : null, values.length];
   });
@@ -2823,7 +2824,7 @@ function PerformanceDashboard({ rows, scripts, openScript, title = "Content perf
     </header>
     <>
       <div className="perf-metric-picker" aria-label="Performance metric">
-        {Object.entries(PERFORMANCE_METRICS).map(([key,label])=><button key={key} aria-pressed={metric===key}
+        {displayedMetrics.map(key=>[key,PERFORMANCE_METRICS[key]]).map(([key,label])=><button key={key} aria-pressed={metric===key}
           onClick={()=>{setMetric(key);setAll(false);}}>{label}</button>)}
       </div>
       <div className="perf-totals">{totals.map(([key,value,measured],i)=><div style={{"--accent":PERFORMANCE_COLORS[i]}} key={key}>
@@ -2864,7 +2865,7 @@ function PerformanceDashboard({ rows, scripts, openScript, title = "Content perf
       <div className="perf-rank-list">{ranked.slice(0,all?undefined:6).map((row,index)=><article key={row.id} style={{"--bar":(Number.isFinite(score(row))?score(row)/(score(ranked[0])||1)*100:0)+"%"}}>
         <span className="perf-place">{String(index+1).padStart(2,"0")}</span><div className="perf-reel-name">
           {perfReelLink(row.url)?<a href={row.url} target="_blank" rel="noopener noreferrer">{row.title}</a>:<strong>{row.title}</strong>}
-          <small>{row.topic || "Unlinked reel"} · {row.published ? String(row.published).slice(0,10) : "Date unavailable"}{row.repostLabel ? " · "+row.repostLabel : ""}</small></div>
+          <small>{row.topic || "Unlinked reel"} · {row.published ? String(row.published).slice(0,10) : "Date unavailable"}{row.repostLabel ? " · "+row.repostLabel : ""}{row.titleEvidence ? " · "+row.titleEvidence : ""}{Number.isFinite(row.avgWatch)?" · Avg watch "+performanceNumber(row.avgWatch)+"s":""}</small></div>
         {scripts.has(row.skitId)&&<button onClick={()=>openScript(row.skitId)}>Script</button>}
         <b>{performanceNumber(score(row))}</b><i/>
       </article>)}</div>
@@ -2875,9 +2876,22 @@ function PerformanceDashboard({ rows, scripts, openScript, title = "Content perf
   function inTopicMedian(row) { return !selected.length || selected.includes(row.name); }
 }
 
+function readCrossPlatformPosts(values) {
+  const [header=[],...rows]=values||[];
+  const required=["Platform","Platform post ID","Post URL","Published","Captured","Skit title","Skit ID","Title evidence","Repost","Content type","Views","Likes","Comments","Shares","Saves","Follows","Reach","Watch time (min)","Average watch time (sec)"];
+  if(!required.every(key=>header.includes(key)))throw Error("Cross-platform metrics columns changed");
+  const num=value=>typeof value==="number"&&Number.isFinite(value)&&value>=0?value:null;
+  return rows.map(row=>Object.fromEntries(header.map((key,i)=>[key,row[i]]))).filter(row=>["tiktok","youtube"].includes(row.Platform)&&row["Platform post ID"]&&perfReelLink(row["Post URL"])&&row["Content type"]!=="Non-skit").map(row=>{
+    const p=row.Platform,id=String(row["Platform post ID"]);
+    if(p==="tiktok"&&(!/^\d+$/.test(id)||row["Post URL"]!=="https://www.tiktok.com/@theallydamon/video/"+id)||p==="youtube"&&(!/^[\w-]{11}$/.test(id)||row["Post URL"]!=="https://www.youtube.com/shorts/"+id))return null;
+    return {platform:p,id:p+":"+id,url:row["Post URL"],published:row.Published,captured:row.Captured,title:row["Skit title"]||"",skitId:row["Skit ID"]||"",titleEvidence:row["Title evidence"]||"Unverified",isRepost:row.Repost==="Yes",repostLabel:row.Repost==="Yes"?"Repost":"Not marked as repost",views:num(row.Views),likes:num(row.Likes),comments:num(row.Comments),shares:num(row.Shares),saved:num(row.Saves),follows:num(row.Follows),reach:num(row.Reach),watchMinutes:num(row["Watch time (min)"]),avgWatch:num(row["Average watch time (sec)"])};
+  }).filter(Boolean);
+}
+
 function ContentInsightsModule({data, q = "", registry, navigateToTask}) {
   const A = window.ContentInsights;
   const [posts, setPosts] = useState([]);
+  const [crossPosts,setCrossPosts]=useState([]),[crossError,setCrossError]=useState(""),[platform,setPlatform]=useState("instagram");
   const [loading, setLoading] = useState(false);
   const [readError,setReadError]=useState("");
   const [mode,setMode]=useState("main"),[kind,setKind]=useState("all"),[from,setFrom]=useState(""),[to,setTo]=useState("");
@@ -2892,6 +2906,7 @@ function ContentInsightsModule({data, q = "", registry, navigateToTask}) {
       try {
         const result = await registry.sheetFetch("values/"+encodeURIComponent("'Skit Metrics'!A:S")+"?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING",{signal:controller.signal});
         if (!controller.signal.aborted) {setPosts(A.readMetrics(result.values));setReadError("");}
+        try {const cross=await registry.sheetFetch("values/"+encodeURIComponent("'Cross-platform Posts'!A:X")+"?valueRenderOption=UNFORMATTED_VALUE",{signal:controller.signal});if(!controller.signal.aborted){setCrossPosts(readCrossPlatformPosts(cross.values));setCrossError("");}}catch{if(!controller.signal.aborted)setCrossError("Cross-platform metrics could not be refreshed.");}
       } catch {if(!controller.signal.aborted)setReadError("Instagram metrics could not be refreshed. Last loaded data may be stale.");} finally {
         reading = false;
         if (!controller.signal.aborted) setLoading(false);
@@ -2925,14 +2940,19 @@ function ContentInsightsModule({data, q = "", registry, navigateToTask}) {
     return {...post, skitId, title, repostLabel:post.isRepost?"Repost":"Not marked as repost", titleVerified:Boolean(script||match||verifiedCover), topic:script||match||verifiedCover?perfTopic(title,script):"Unlinked reels"};
   });
   const trialRows=trialPerformanceRows(items,jobs,scripts,posts);
-  const rows=(mode==="trial"?trialRows:mainRows.filter(row=>kind==="all"||(kind==="repost"?row.isRepost:!row.isRepost))).filter(row=>{const day=A.asDay(row.published);const date=Number.isFinite(day)?new Date(day).toISOString().slice(0,10):"";return (!query||[row.title,row.topic].some(value=>String(value||"").toLowerCase().includes(query)))&&(!from||(date&&date>=from))&&(!to||(date&&date<=to));});
+  const selectedPlatform=mode==="trial"?"instagram":platform;
+  const crossRows=crossPosts.filter(row=>row.platform===selectedPlatform).map(row=>{const script=scripts.get(row.skitId);const title=cleanReelTitle(script?.title)||cleanReelTitle(row.title);return {...row,title:title||"Untitled upload · "+String(row.published||"").slice(0,10),topic:title?perfTopic(title,script):"Unlinked reels"};});
+  const platformRows=selectedPlatform==="instagram"?mainRows:crossRows;
+  const platformName=({instagram:"Instagram",tiktok:"TikTok",youtube:"YouTube",facebook:"Facebook"})[selectedPlatform];
+  const rows=(mode==="trial"?trialRows:platformRows.filter(row=>kind==="all"||(kind==="repost"?row.isRepost:!row.isRepost))).filter(row=>{const day=A.asDay(row.published);const date=Number.isFinite(day)?new Date(day).toISOString().slice(0,10):"";return (!query||[row.title,row.topic].some(value=>String(value||"").toLowerCase().includes(query)))&&(!from||(date&&date>=from))&&(!to||(date&&date<=to));});
   return <section className="ci perf-page" aria-label="Content Insights">
     {frame}
     <div className="perf perf-segments" aria-label="Content type" style={{marginBottom:12}}><button aria-pressed={mode==="main"} onClick={()=>{setMode("main");setKind("all");}}>Main content</button><button aria-pressed={mode==="trial"} onClick={()=>setMode("trial")}>Trial Reels</button></div>
-    <div className="tr-toolbar" style={{marginBottom:12}}><span className="tr-muted">Platform: Instagram</span>{mode==="main"&&<label>Upload type <select value={kind} onChange={e=>setKind(e.target.value)}><option value="all">All main uploads</option><option value="repost">Confirmed reposts</option><option value="unmarked">Not marked as repost</option></select></label>}<label>From <input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label><label>To <input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label>{(from||to)&&<button onClick={()=>{setFrom("");setTo("");}}>Clear dates</button>}</div>
-    {readError&&mode==="main"&&<p role="alert" className="tr-error">{readError}</p>}
+    <div className="tr-toolbar" style={{marginBottom:12}}>{mode==="main"?<label>Platform <select value={platform} onChange={e=>{setPlatform(e.target.value);setKind("all");}}><option value="instagram">Instagram</option><option value="tiktok">TikTok</option><option value="youtube">YouTube</option><option value="facebook" disabled>Facebook (not connected for analytics)</option></select></label>:<span className="tr-muted">Platform: Instagram</span>}{mode==="main"&&<label>Upload type <select value={kind} onChange={e=>setKind(e.target.value)}><option value="all">All main uploads</option><option value="repost">Confirmed reposts</option><option value="unmarked">Not marked as repost</option></select></label>}<label>From <input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label><label>To <input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label>{(from||to)&&<button onClick={()=>{setFrom("");setTo("");}}>Clear dates</button>}</div>
+    {(selectedPlatform==="instagram"?readError:crossError)&&mode==="main"&&<p role="alert" className="tr-error">{selectedPlatform==="instagram"?readError:crossError}</p>}
+    {mode==="main"&&selectedPlatform!=="instagram"&&<p className="tr-muted">Buffer records available so far; titles and skit classification still under reconciliation. Metrics are platform-specific and may lag.</p>}
     {!registry.active&&mode==="main"&&<p className="tr-muted">Connect the Skit Registry to load Instagram metrics.</p>}
-    <PerformanceDashboard key={mode+"-"+kind} title={mode==="trial"?"Trial Reel performance":"Main content performance"} rows={rows} scripts={scripts} loading={loading&&mode==="main"}
+    <PerformanceDashboard key={mode+"-"+kind+"-"+selectedPlatform} platform={selectedPlatform} title={mode==="trial"?"Trial Reel performance":platformName+" performance"} rows={rows} scripts={scripts} loading={loading&&mode==="main"}
       openScript={id=>navigateToTask({id,navTab:"content",navSub:"content",navOpenId:id})}/>
   </section>;
 }
