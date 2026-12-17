@@ -10,7 +10,14 @@ const platforms=["instagram","tiktok","youtube","facebook"];
 const localDate=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Johannesburg",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;};
 function validate(input, file, today=localDate()){
   const title=String(input.title||"").trim();
-  const caption=String(input.caption||"").trim();
+  let caption=String(input.caption||"").trim();
+  // Accept pasted complete captions without appending a second title.
+  const canonical=s=>String(s).trim().replace(/\s*\(rep\)\s*$/i,"").replace(/[:.!?]+$/,"").trim().toLowerCase();
+  for(;;){
+    const suffix=caption.match(/\n(?:[ \t]*-[ \t]*\r?\n){3,}([^\r\n]+)$/);
+    if(!suffix||canonical(suffix[1])!==canonical(title))break;
+    caption=caption.slice(0,suffix.index).trim();
+  }
   const date=String(input.date||"");
   const kind=input.kind;
   if(!title||title.length>100||!caption||caption.length>1800)throw Error("Enter a title (100 characters max) and caption (1,800 characters max).");
@@ -20,6 +27,7 @@ function validate(input, file, today=localDate()){
   if(kind==="fresh"&&![1,4].includes(d.getUTCDay()))throw Error("Fresh skits go out on Mondays and Thursdays.");
   if(kind==="regular"&&d.getUTCDay()!==0)throw Error("Regular hit reposts go out on Sundays.");
   if(!["fresh","regular"].includes(kind))throw Error("Use the existing Trial Reel workflow for trials.");
+  if(kind==="fresh"&&!String(input.skitId||"").trim())throw Error("Select the existing CRM script for this fresh skit.");
   const originalUrl=String(input.originalUrl||"").trim();
   if(kind==="regular"&&!/^https:\/\/www\.instagram\.com\/reel\/[A-Za-z0-9_-]+\/?$/.test(originalUrl))throw Error("Enter the original Instagram Reel link for a repost.");
   if(!file||!(/\.mp4$/i.test(file.name))||!file.size||file.size>100000000)throw Error("Choose a clean MP4 up to 100 MB.");
