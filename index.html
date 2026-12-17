@@ -4,14 +4,14 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
    <meta name="robots" content="noindex, nofollow, noarchive" />
-<title>ALLY CRM</title>
+<title>ALLY ERP</title>
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" type="image/png" href="favicon-32.png" />
 <link rel="apple-touch-icon" href="apple-touch-icon.png" />
 <meta name="theme-color" content="#0B0B0D" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<meta name="apple-mobile-web-app-title" content="ALLY CRM" />
+<meta name="apple-mobile-web-app-title" content="ALLY ERP" />
 <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
 <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
 <script src="https://unpkg.com/@babel/standalone@7/babel.min.js"></script>
@@ -92,7 +92,7 @@ html,body,#root{height:100%;margin:0;background:#0B0B0D;font-family:-apple-syste
 .perf button:disabled { opacity:.45; cursor:default; }
 .perf-segments,.perf-metric-picker { display:flex; flex-wrap:wrap; gap:6px; }
 .perf-metric-picker button { border-radius:999px; padding-inline:16px; }
-.perf-totals { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+.perf-totals { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
 .perf-totals>div {
   display:grid; gap:2px; border:1px solid var(--perf-edge); border-top:2px solid var(--accent);
   background:linear-gradient(140deg,#fbf7ff14,#100d1e); border-radius:14px; padding:11px 15px;
@@ -2750,21 +2750,26 @@ const cleanReelTitle = title => typeof title === "string" ? title.replace(/^\s*#
 const perfTopic = (title, script) => window.ContentInsights.topicFor(title,script?.desc || script?.description || "");
 const perfReelLink = url => window.ContentInsights.shortcode(url) ? url : undefined;
 
-function trialPerformanceRows(items, jobs, scripts) {
+function trialPerformanceRows(items, jobs, scripts, posts) {
+  const byCode = new Map(posts.map(post=>[post.id,post]));
   return window.ContentInsights.trialComparisons(items, jobs, [])
-    .filter(row => row.trial && row.trialUrl)
+    .filter(row => row.trialUrl)
     .map(row => {
       const script = scripts.get(row.skitId);
       const title = cleanReelTitle(script?.title) || cleanReelTitle(row.title) || "Untitled trial";
-      return {...row.trial, id:window.ContentInsights.shortcode(row.trialUrl)||row.id, title,
-        topic:perfTopic(title,script), skitId:row.skitId, url:row.trialUrl, captured:row.trial.asOf};
+      const id=window.ContentInsights.shortcode(row.trialUrl)||row.id;
+      const sheet=byCode.get(id);
+      const latest = sheet && (!row.trial?.asOf || Date.parse(sheet.captured)>Date.parse(row.trial.asOf)) ? {...row.trial,...Object.fromEntries(Object.entries(sheet).filter(([,value])=>value!=null))} : (row.trial||sheet||{});
+      return {...latest, published:row.postedAt||sheet?.published, id, title,
+        topic:perfTopic(title,script), skitId:row.skitId, url:row.trialUrl, captured:latest.asOf||latest.captured};
     });
 }
 
-function PerformanceDashboard({ rows, scripts, openScript, title = "Content performance", library = false, loading = false }) {
+function PerformanceDashboard({ rows, scripts, openScript, title = "Content performance", loading = false }) {
   const [metric, setMetric] = useState("shares"), [rate, setRate] = useState(false);
-  const [scope, setScope] = useState("performance"), [topic, setTopic] = useState("");
-  const [all, setAll] = useState(false), [showUntitled, setShowUntitled] = useState(false);
+  const [topic, setTopic] = useState("");
+  const [selected,setSelected]=useState([]);
+  const [all, setAll] = useState(false);
   const data = React.useMemo(() => {
     const unique = new Map();
     for (const row of rows) {
@@ -2774,7 +2779,6 @@ function PerformanceDashboard({ rows, scripts, openScript, title = "Content perf
     return [...unique.values()];
   }, [rows]);
   const score = row => rate && metric!=="views" ? window.ContentInsights.rate(row[metric],row.views) : row[metric];
-  const libraryMode = scope==="library" && library;
   const groups = new Map();
   const add = (name, value) => {
     const group = groups.get(name) || {name, values:[], sum:0};
@@ -2782,12 +2786,8 @@ function PerformanceDashboard({ rows, scripts, openScript, title = "Content perf
     group.sum += value;
     groups.set(name,group);
   };
-  if (libraryMode) for (const script of scripts.values()) add(perfTopic(script.title,script),1);
-  else for (const row of data) if (Number.isFinite(row[metric])) add(row.topic||"Unlinked reels",row[metric]);
-  const measuredReels = data.filter(row=>Number.isFinite(row[metric]));
-  const unlinked = libraryMode ? 0 : measuredReels.filter(row=>!row.topic || row.topic==="Unlinked reels").length;
-  const classified = !libraryMode && measuredReels.length > unlinked;
-  const sorted = [...groups.values()].filter(group=>!classified || group.name!=="Unlinked reels")
+  for (const row of data) if (Number.isFinite(row[metric])) add(row.topic||"Unlinked reels",row[metric]);
+  const sorted = [...groups.values()]
     .sort((a,b)=>b.sum-a.sum || a.name.localeCompare(b.name));
   const nonzero = sorted.filter(group => group.sum>0);
   const slices = nonzero.length > PERFORMANCE_COLORS.length
@@ -2801,86 +2801,75 @@ function PerformanceDashboard({ rows, scripts, openScript, title = "Content perf
     cursor+=slice.sum/total*100;
     return PERFORMANCE_COLORS[index]+" "+start+"% "+cursor+"%";
   });
-  const chosen = slices.find(slice=>slice.name===topic);
-  const selected = chosen?.groupNames || (topic && groups.has(topic) ? [topic] : []);
   const inTopic = row => !selected.length || selected.includes(row.topic||"Unlinked reels");
-  const eligible = data.filter(row=>inTopic(row)&&Number.isFinite(score(row)));
-  const hasUntitled = eligible.some(row=>row.titleVerified===false);
-  const namedOnly = hasUntitled && !showUntitled && topic!=="Unlinked reels" && eligible.some(row=>row.titleVerified!==false);
-  const ranked = eligible.filter(row=>!namedOnly||row.titleVerified!==false).sort((a,b)=>score(b)-score(a));
+  const selectedRows = data.filter(inTopic);
+  const ranked = selectedRows.slice().sort((a,b)=>(Number.isFinite(score(b))?score(b):-1)-(Number.isFinite(score(a))?score(a):-1));
   const unit = PERFORMANCE_METRICS[metric]+(rate&&metric!=="views"?" / 1,000 views":"");
-  const totals = ["views","shares","likes","saved"].map(key => {
-    const values = data.filter(inTopic).map(row=>row[key]).filter(Number.isFinite);
-    return [key, values.length ? values.reduce((sum,n)=>sum+n,0) : null];
+  const totals = ["views","shares","likes","saved","comments","follows"].map(key => {
+    const values = selectedRows.map(row=>row[key]).filter(Number.isFinite);
+    return [key, values.length ? values.reduce((sum,n)=>sum+n,0) : null, values.length];
   });
   const medians = [...groups.keys()].map(name => {
     const values = data.filter(row=>(row.topic||"Unlinked reels")===name).map(score).filter(Number.isFinite).sort((a,b)=>a-b);
     const middle=Math.floor(values.length/2);
     return {name,count:values.length,value:values.length?(values[middle]+values[(values.length-1)>>1])/2:null};
   }).filter(row=>row.value!==null).sort((a,b)=>b.value-a.value);
-  const chooseTopic = name => { setTopic(topic===name?"":name); setAll(false); };
+  const clearTopic=()=>{setTopic("");setSelected([]);setAll(false);};
+  const chooseTopic = name => {if(topic===name){clearTopic();return;}setTopic(name);setSelected(slices.find(slice=>slice.name===name)?.groupNames||[name]);setAll(false);};
   return <section className="perf" aria-label={title}>
     <header className="perf-head">
       <h2>{title}</h2>
-      {library&&<div className="perf-segments" aria-label="Chart data">
-        <button aria-pressed={!libraryMode} onClick={()=>{setScope("performance");setTopic("");}}>Performance</button>
-        <button aria-pressed={libraryMode} onClick={()=>{setScope("library");setTopic("");}}>Skit library</button>
-      </div>}
+      <span style={{color:"var(--perf-muted)",fontSize:12}}>{selectedRows.length} {selectedRows.length===1?"upload":"uploads"}{selected.length?" · "+topic:" · All topics"}</span>
     </header>
-    {!libraryMode&&<>
+    <>
       <div className="perf-metric-picker" aria-label="Performance metric">
         {Object.entries(PERFORMANCE_METRICS).map(([key,label])=><button key={key} aria-pressed={metric===key}
-          onClick={()=>{setMetric(key);setTopic("");setAll(false);}}>{label}</button>)}
+          onClick={()=>{setMetric(key);setAll(false);}}>{label}</button>)}
       </div>
-      <div className="perf-totals">{totals.map(([key,value],i)=><div style={{"--accent":PERFORMANCE_COLORS[i]}} key={key}>
-        <span>{PERFORMANCE_METRICS[key]}</span><strong title={performanceNumber(value)}>{value===null?"—":thinNumber(value)}</strong>
+      <div className="perf-totals">{totals.map(([key,value,measured],i)=><div style={{"--accent":PERFORMANCE_COLORS[i]}} key={key}>
+        <span>{PERFORMANCE_METRICS[key]}</span><strong title={performanceNumber(value)}>{value===null?"—":thinNumber(value)}</strong><small style={{color:"var(--perf-muted)"}}>{measured} / {selectedRows.length} measured</small>
       </div>)}</div>
-    </>}
+    </>
     <div className="perf-overview">
       <div className="perf-pie-panel">
-        <div className="perf-panel-title"><h3>{libraryMode?"Skits by topic":PERFORMANCE_METRICS[metric]+" by topic"}</h3>
-          {selected.length>0&&<button onClick={()=>setTopic("")}>All topics</button>}</div>
+        <div className="perf-panel-title"><h3>{PERFORMANCE_METRICS[metric]+" by topic"}</h3><label className="tr-muted">Topic <select value={selected.length===1?selected[0]:selected.length>1?"__group":""} onChange={e=>{const name=e.target.value;setTopic(name);setSelected(name?[name]:[]);setAll(false);}}><option value="">All topics</option>{selected.length>1&&<option value="__group" disabled>Other topics</option>}{[...new Set(data.map(r=>r.topic||"Unlinked reels"))].sort().map(name=><option key={name} value={name}>{name}</option>)}</select></label>
+          {selected.length>0&&<button onClick={clearTopic}>All topics</button>}</div>
         <div className="perf-pie-layout">
-          <div className="perf-pie" role="img" aria-label={(libraryMode?"Skits":PERFORMANCE_METRICS[metric])+" split by topic"}
+          <div className="perf-pie" role="img" aria-label={PERFORMANCE_METRICS[metric]+" split by topic"}
             style={{background:total?"conic-gradient("+stops.join(",")+")":"#343147"}}>
-            <div><strong>{total?thinNumber(total):total===0&&sorted.length?"0":"—"}</strong><span>{libraryMode?"Skits":classified&&unlinked?"Linked "+PERFORMANCE_METRICS[metric].toLowerCase():PERFORMANCE_METRICS[metric]}</span></div>
+            <div><strong>{total?thinNumber(total):total===0&&sorted.length?"0":"—"}</strong><span>{PERFORMANCE_METRICS[metric]}</span></div>
           </div>
           <div className="perf-legend">
             {slices.map((slice,index)=><button key={slice.name} aria-pressed={topic===slice.name} onClick={()=>chooseTopic(slice.name)}>
               <i style={{background:PERFORMANCE_COLORS[index]}}/><span>{slice.name}</span><b title={performanceNumber(slice.sum)}>{slice.sum/total<.01?"<1":Math.round(slice.sum/total*100)}%</b>
             </button>)}
-            {classified&&unlinked>0&&<button className="perf-unlinked" aria-pressed={topic==="Unlinked reels"} onClick={()=>chooseTopic("Unlinked reels")}><i/><span>Unlinked reels</span><b>{unlinked}</b></button>}
             {!slices.length&&<p>{loading?"Loading metrics…":"No measured totals yet"}</p>}
           </div>
         </div>
       </div>
-      {libraryMode ? <div className="perf-secondary"><h3>{selected.length===1?selected[0]:"Skit titles"}</h3>
-        <div className="perf-skit-list">{[...scripts.values()].filter(script=>!selected.length||selected.includes(perfTopic(script.title,script)))
-          .map(script=><button key={script.id} onClick={()=>openScript(script.id)}>{cleanReelTitle(script.title) || "Untitled skit"}</button>)}</div>
-      </div> : <div className="perf-secondary">
+      <div className="perf-secondary">
         <div className="perf-panel-title"><h3>Topic performance</h3><button aria-pressed={rate} disabled={metric==="views"} onClick={()=>setRate(!rate)}>Per 1,000 views</button></div>
         <p>Median {unit.toLowerCase()} per reel</p>
-        <div className="perf-bars">{medians.filter(row=>inTopicMedian(row) && (!classified||row.name!=="Unlinked reels"||topic===row.name)).slice(0,7).map(row=><button key={row.name}
+        <div className="perf-bars">{medians.filter(row=>inTopicMedian(row)).slice(0,7).map(row=><button key={row.name}
           aria-pressed={topic===row.name} onClick={()=>chooseTopic(row.name)} style={{"--bar":row.value/(medians[0]?.value||1)*100+"%","--accent":colorFor(row.name)}}>
           <span>{row.name}<small>{row.count} {row.count===1?"reel":"reels"}</small></span><b>{performanceNumber(row.value)}</b><i/>
         </button>)}</div>
         {!medians.length&&<p>{loading?"Loading metrics…":"No measured reels yet"}</p>}
-      </div>}
+      </div>
     </div>
-    {!libraryMode&&<div className="perf-rank">
-      <div className="perf-panel-title"><h3>{namedOnly?"Top titled reels":"Top reels"} <span>{unit}</span></h3><div className="perf-segments">
-        {hasUntitled&&topic!=="Unlinked reels"&&<button aria-pressed={showUntitled} onClick={()=>{setShowUntitled(!showUntitled);setAll(false);}}>Include untitled</button>}
+    <div className="perf-rank">
+      <div className="perf-panel-title"><h3>Top reels <span>{unit}</span></h3><div className="perf-segments">
         {ranked.length>6&&<button aria-expanded={all} onClick={()=>setAll(!all)}>{all?"Show top six":"All "+ranked.length+" reels"}</button>}
       </div></div>
-      <div className="perf-rank-list">{ranked.slice(0,all?undefined:6).map((row,index)=><article key={row.id} style={{"--bar":score(row)/(score(ranked[0])||1)*100+"%"}}>
+      <div className="perf-rank-list">{ranked.slice(0,all?undefined:6).map((row,index)=><article key={row.id} style={{"--bar":(Number.isFinite(score(row))?score(row)/(score(ranked[0])||1)*100:0)+"%"}}>
         <span className="perf-place">{String(index+1).padStart(2,"0")}</span><div className="perf-reel-name">
           {perfReelLink(row.url)?<a href={row.url} target="_blank" rel="noopener noreferrer">{row.title}</a>:<strong>{row.title}</strong>}
-          <small>{row.topic || "Unlinked reel"}</small></div>
+          <small>{row.topic || "Unlinked reel"} · {row.published ? String(row.published).slice(0,10) : "Date unavailable"}{row.repostLabel ? " · "+row.repostLabel : ""}</small></div>
         {scripts.has(row.skitId)&&<button onClick={()=>openScript(row.skitId)}>Script</button>}
         <b>{performanceNumber(score(row))}</b><i/>
       </article>)}</div>
-      {!ranked.length&&<p>{loading?"Loading metrics…":"No measured reels in this selection"}</p>}
-    </div>}
+      {!ranked.length&&<p>{loading?"Loading metrics…":"No uploads in this selection"}</p>}
+    </div>
   </section>;
 
   function inTopicMedian(row) { return !selected.length || selected.includes(row.name); }
@@ -2890,6 +2879,8 @@ function ContentInsightsModule({data, q = "", registry, navigateToTask}) {
   const A = window.ContentInsights;
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [readError,setReadError]=useState("");
+  const [mode,setMode]=useState("main"),[kind,setKind]=useState("all"),[from,setFrom]=useState(""),[to,setTo]=useState("");
   const {snapshot, frame} = useTrialPublisher({});
   useEffect(() => {
     if (!registry.active) return;
@@ -2900,8 +2891,8 @@ function ContentInsightsModule({data, q = "", registry, navigateToTask}) {
       reading = true;
       try {
         const result = await registry.sheetFetch("values/"+encodeURIComponent("'Skit Metrics'!A:S")+"?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING",{signal:controller.signal});
-        if (!controller.signal.aborted) setPosts(A.readMetrics(result.values));
-      } catch {} finally {
+        if (!controller.signal.aborted) {setPosts(A.readMetrics(result.values));setReadError("");}
+      } catch {if(!controller.signal.aborted)setReadError("Instagram metrics could not be refreshed. Last loaded data may be stale.");} finally {
         reading = false;
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -2924,18 +2915,24 @@ function ContentInsightsModule({data, q = "", registry, navigateToTask}) {
   const known = new Map([...items,...jobs].map(row=>[A.shortcode(row.originalUrl),row]).filter(([code])=>code));
   const trialIds = A.trialCodes(items,jobs);
   const query = q.trim().toLowerCase();
-  const rows = posts.filter(post=>!trialIds.has(post.id)).map(post=>{
+  const mainRows = posts.filter(post=>!trialIds.has(post.id)).map(post=>{
     const match = known.get(post.id);
-    const skitId = scripts.has(post.skitId)?post.skitId:match?.skitId;
+    const skitId = scripts.has(post.skitId)&&/^Matched(?: \(cover\))?$/i.test(post.match)?post.skitId:match?.skitId;
     const script = scripts.get(skitId);
     const stamp = Number.isFinite(A.asDay(post.published)) ? new Date(A.asDay(post.published)).toISOString().slice(0,10) : post.id;
-    const verifiedCover = /^Verified on-screen title$/i.test(post.match) ? cleanReelTitle(post.title) : "";
-    const title = cleanReelTitle(script?.title) || cleanReelTitle(match?.title) || verifiedCover || "Untitled reel · "+stamp;
-    return {...post, skitId, title, titleVerified:Boolean(script||match||verifiedCover), topic:script||match||verifiedCover?perfTopic(title,script):"Unlinked reels"};
-  }).filter(row=>!query||[row.title,row.topic].some(value=>value.toLowerCase().includes(query)));
+    const verifiedCover = /^(Verified on-screen title|User-confirmed title|Title from full caption|Matched \(cover\)|Matched)$/i.test(post.match) ? cleanReelTitle(post.title) : "";
+    const title = verifiedCover || cleanReelTitle(match?.title) || cleanReelTitle(script?.title) || "Untitled reel · "+stamp;
+    return {...post, skitId, title, repostLabel:post.isRepost?"Repost":"Not marked as repost", titleVerified:Boolean(script||match||verifiedCover), topic:script||match||verifiedCover?perfTopic(title,script):"Unlinked reels"};
+  });
+  const trialRows=trialPerformanceRows(items,jobs,scripts,posts);
+  const rows=(mode==="trial"?trialRows:mainRows.filter(row=>kind==="all"||(kind==="repost"?row.isRepost:!row.isRepost))).filter(row=>{const day=A.asDay(row.published);const date=Number.isFinite(day)?new Date(day).toISOString().slice(0,10):"";return (!query||[row.title,row.topic].some(value=>String(value||"").toLowerCase().includes(query)))&&(!from||(date&&date>=from))&&(!to||(date&&date<=to));});
   return <section className="ci perf-page" aria-label="Content Insights">
     {frame}
-    <PerformanceDashboard rows={rows} scripts={scripts} library loading={loading}
+    <div className="perf perf-segments" aria-label="Content type" style={{marginBottom:12}}><button aria-pressed={mode==="main"} onClick={()=>{setMode("main");setKind("all");}}>Main content</button><button aria-pressed={mode==="trial"} onClick={()=>setMode("trial")}>Trial Reels</button></div>
+    <div className="tr-toolbar" style={{marginBottom:12}}><span className="tr-muted">Platform: Instagram</span>{mode==="main"&&<label>Upload type <select value={kind} onChange={e=>setKind(e.target.value)}><option value="all">All main uploads</option><option value="repost">Confirmed reposts</option><option value="unmarked">Not marked as repost</option></select></label>}<label>From <input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label><label>To <input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label>{(from||to)&&<button onClick={()=>{setFrom("");setTo("");}}>Clear dates</button>}</div>
+    {readError&&mode==="main"&&<p role="alert" className="tr-error">{readError}</p>}
+    {!registry.active&&mode==="main"&&<p className="tr-muted">Connect the Skit Registry to load Instagram metrics.</p>}
+    <PerformanceDashboard key={mode+"-"+kind} title={mode==="trial"?"Trial Reel performance":"Main content performance"} rows={rows} scripts={scripts} loading={loading&&mode==="main"}
       openScript={id=>navigateToTask({id,navTab:"content",navSub:"content",navOpenId:id})}/>
   </section>;
 }
@@ -3116,15 +3113,13 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
     byDay.get(entry.date).push({entry,time:entry.time});
   }
   for (const events of byDay.values()) events.sort((a,b)=>a.time.localeCompare(b.time));
-  const performance = trialPerformanceRows(items,snapshot?.jobs||[],scriptMap)
-    .filter(row=>!q||row.title.toLowerCase().includes(q.toLowerCase()));
   return <section className="tr-root creator-trials" aria-label="Content Calendar">
     {publisherBridge.frame}
     {intakeOpen&&<PublishingIntake scripts={scripts} onClose={()=>setIntakeOpen(false)}/>}
     <header className="creator-workspace">
       <div><span className="creator-status" data-live={publisherLive} title={publisherHint}>{publisherLabel}</span><h2 className="creator-title">Content Calendar</h2></div>
       <div className="tr-actions">
-        {["Calendar","Library"].map(option=><button key={option} aria-pressed={view===option} onClick={()=>setView(option)}>{option}</button>)}
+        {["Calendar","Library"].map(option=><button key={option} aria-pressed={view===option} onClick={()=>setView(option)}>{option==="Library"?"Manage trial queue":option}</button>)}
         <button onClick={()=>setIntakeOpen(true)}>Upload skit</button>
         <button onClick={()=>setAdd(true)}>Add trial reel</button>
         {view==="Library"&&<button onClick={()=>importRef.current.click()}>Import</button>}
@@ -3174,8 +3169,6 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
           })}
         </div>
       </section>
-      <PerformanceDashboard rows={performance} scripts={scriptMap} title="Trial Reel performance"
-        openScript={id=>navigateToTask({id,navTab:"content",navSub:"content",navOpenId:id})}/>
     </>}
     {planDetail&&<div className="tr-overlay" onClick={()=>setPlanDetail(null)}><section role="dialog" aria-modal="true" aria-label="Content plan details" className="tr-dialog" onClick={e=>e.stopPropagation()}><div className="tr-heading"><h2>{planDetail.title}</h2><button onClick={()=>setPlanDetail(null)}>Close</button></div><p><strong>{planDetail.kind}</strong> · {planDetail.date} {planDetail.time} SAST</p><p>{planDetail.status}</p><p>Original: {planDetail.originalDate} · {planDetail.views} views</p><p>{planDetail.reason}</p><p>Platforms: {planDetail.platforms}</p><div className="tr-actions"><a href={planDetail.url} target="_blank" rel="noopener noreferrer">View original</a><a href={"https://docs.google.com/spreadsheets/d/"+SKIT_REGISTRY_ID+"/edit#gid=91227001"} target="_blank" rel="noopener noreferrer">Edit private plan</a></div></section></div>}
     {selected&&<div className="tr-overlay" onClick={()=>setFocus(null)}><section role="dialog" aria-modal="true" aria-label="Trial reel details" className="tr-dialog" onClick={e=>e.stopPropagation()}><div className="tr-heading"><h2>{selected.title}</h2><button onClick={()=>setFocus(null)} aria-label="Close reel details">Close</button></div>{feedback()}<iframe title={'Video preview: '+selected.title} src={'https://drive.google.com/file/d/'+selected.sourceVideo.fileId+'/preview'} allow="fullscreen" className="tr-video"/><div className="tr-actions"><a href={link(selected.sourceVideo.fileId)} target="_blank" rel="noopener noreferrer">Open / download video</a><a href={selected.originalUrl} target="_blank" rel="noopener noreferrer">Original Instagram post</a><button disabled={!selected.skitId} onClick={()=>navigateToTask({id:selected.skitId,navTab:'content',navSub:'content',navOpenId:selected.skitId})}>{selected.skitId?'Open linked script':'Script not found in registry'}</button></div><label>Caption<textarea disabled={selected.status==='scheduled'} value={selected.caption} maxLength={2200} onChange={e=>patch(selected.id,{caption:e.target.value})}/></label><button onClick={()=>navigator.clipboard.writeText(selected.caption).then(()=>setMessage('Caption copied.')).catch(()=>setError('Could not copy. Select and copy the caption.'))}>Copy caption</button><label>Previous Trial Reel<select disabled={selected.status==='posted'||selected.status==='scheduled'} value={selected.priorTrial} onChange={e=>patch(selected.id,{priorTrial:e.target.value,...(e.target.value!=='no'?{status:'available',plannedAt:null}:{})})}><option value="unknown">Not confirmed</option><option value="no">Never trialled</option><option value="yes">Already trialled</option></select></label><p className="tr-muted">{dateLabel(selected.plannedAt)}{selected.plannedAt?' SAST':''}</p><div className="tr-actions"><button disabled={!canReschedule(selected)&&!!T.eligibility(selected)} onClick={()=>openPlanner(selected)}>{canReschedule(selected)?'Reschedule':'Plan date'}</button>{selected.plannedAt&&!['posted','scheduled'].includes(selected.status)&&<button onClick={()=>patch(selected.id,{plannedAt:null,status:'available'})}>Remove plan</button>}<button onClick={()=>setMessage(T.publishingCheck(selected).reason)}>Check publishing readiness</button>{selected.publishingJobId&&selected.plannedAt&&selected.status==='planned'&&<button disabled={!publisher.granted} onClick={()=>publishingCommand('queue',selected)}>Queue trial</button>}{selected.status==='scheduled'&&<button onClick={()=>publishingCommand('cancel',selected)}>Cancel publishing job</button>}{selected.publishError&&<p role="alert" className="tr-error">{selected.publishError}</p>}<button disabled={!!T.eligibility(selected)} onClick={()=>{setPostedForm(selected.id);setFocus(null);}}>Record posted trial</button>{selected.status==='posted'&&<button onClick={()=>{setResultsForm(selected.id);setFocus(null);}}>Record trial results</button>}</div>{selected.trialUrl&&<a href={selected.trialUrl} target="_blank" rel="noopener noreferrer">Open posted trial</a>}{metricTable(selected)}</section></div>}
@@ -4241,7 +4234,7 @@ if (mChanged) setMama((prev) => ({ ...prev, tasks: adminTasks, creators }));
   };
 
   if (!ally || !mama) {
-    return <div style={{ background: C.canvas, minHeight: "var(--crm-height)" }} className="flex items-center justify-center"><div style={{ color: MUT, fontFamily: "var(--crm-body)" }}>Opening ALLY CRM…</div></div>;
+    return <div style={{ background: C.canvas, minHeight: "var(--crm-height)" }} className="flex items-center justify-center"><div style={{ color: MUT, fontFamily: "var(--crm-body)" }}>Opening ALLY ERP…</div></div>;
   }
 
   /* auth gate: if cloud sync is available (fbAuth loaded), don't render the app — or any locally
@@ -4255,7 +4248,7 @@ if (mChanged) setMama((prev) => ({ ...prev, tasks: adminTasks, creators }));
       <div style={{ background: C.canvas, minHeight: "var(--crm-height)" }} className="flex items-center justify-center">
         <div className="flex flex-col items-center" style={{ ...card, borderRadius: 20, padding: "40px 36px", width: 340, textAlign: "center" }}>
           <div style={{ width: 148, height: 148, borderRadius: 28, overflow: "hidden", marginBottom: 20 }}><img src={AVATAR_IMG} alt="Ally Damon" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} /></div>
-          <div style={{ fontFamily: "var(--crm-body)", fontWeight: 800, fontStyle: "italic", fontSize: 26, letterSpacing: "0.04em", color: "#E6090F", textTransform: "uppercase", marginBottom: 6 }}>ALLY CRM</div>
+          <div style={{ fontFamily: "var(--crm-body)", fontWeight: 800, fontStyle: "italic", fontSize: 26, letterSpacing: "0.04em", color: "#E6090F", textTransform: "uppercase", marginBottom: 6 }}>ALLY ERP</div>
           <div style={{ fontSize: 12.5, color: MUT, marginBottom: 24 }}>Sign in with Google to continue</div>
           <button onClick={signInGoogle} className="flex items-center justify-center gap-2 w-full" style={{ ...pillDark, padding: "11px 16px", fontSize: 14 }}>
             <CloudIcon size={15} /> Sign in with Google
