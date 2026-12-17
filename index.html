@@ -2806,10 +2806,6 @@ function PerformanceDashboard({ rows, scripts, openScript, title = "Content perf
   const ranked = selectedRows.slice().sort((a,b)=>(Number.isFinite(score(b))?score(b):-1)-(Number.isFinite(score(a))?score(a):-1));
   const unit = PERFORMANCE_METRICS[metric]+(rate&&metric!=="views"?" / 1,000 views":"");
   const displayedMetrics = ["views","shares","likes","saved","comments","follows",...(["instagram","tiktok"].includes(platform)?["reach"]:[]),...(platform==="tiktok"?["watchMinutes"]:[])];
-  const totals = displayedMetrics.map(key => {
-    const values = selectedRows.map(row=>row[key]).filter(Number.isFinite);
-    return [key, values.length ? values.reduce((sum,n)=>sum+n,0) : null, values.length];
-  });
   const medians = [...groups.keys()].map(name => {
     const values = data.filter(row=>(row.topic||"Unlinked reels")===name).map(score).filter(Number.isFinite).sort((a,b)=>a-b);
     const middle=Math.floor(values.length/2);
@@ -2827,9 +2823,7 @@ function PerformanceDashboard({ rows, scripts, openScript, title = "Content perf
         {displayedMetrics.map(key=>[key,PERFORMANCE_METRICS[key]]).map(([key,label])=><button key={key} aria-pressed={metric===key}
           onClick={()=>{setMetric(key);setAll(false);}}>{label}</button>)}
       </div>
-      <div className="perf-totals">{totals.map(([key,value,measured],i)=><div style={{"--accent":PERFORMANCE_COLORS[i]}} key={key}>
-        <span>{PERFORMANCE_METRICS[key]}</span><strong title={performanceNumber(value)}>{value===null?"—":thinNumber(value)}</strong><small style={{color:"var(--perf-muted)"}}>{measured} / {selectedRows.length} measured</small>
-      </div>)}</div>
+
     </>
     <div className="perf-overview">
       <div className="perf-pie-panel">
