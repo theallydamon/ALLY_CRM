@@ -27,6 +27,7 @@
 <script src="task-text.js"></script>
 <script src="task-files.js"></script>
 <script src="trial-reels.js?v=1"></script>
+<script src="publishing-intake.js?v=1"></script>
 <link rel="stylesheet" href="trial-reels.css?v=1" />
 <script src="functions/brand-finance.js?v=20261031-practical"></script>
 <script src="functions/brand-identity.js?v=20261031-practical"></script>
@@ -2968,11 +2969,47 @@ function mergeContentPlan(plan, scripts, trialItems, jobs, month, query) {
   });
   return [...fresh,...plan.filter(row=>row.date.startsWith(month)&&matches(row.title)&&!(row.kind==="Trial Reel"&&liveTrials.has(row.code))&&!(row.kind==="Fresh skit"&&freshDates.has(row.date)))];
 }
+
+/* Main-platform video intake. Saving is NOT scheduling or publishing. */
+function PublishingIntake({scripts, onClose}) {
+  const A=window.AllyPublishingIntake;
+  const [token,setToken]=useState(null),[busy,setBusy]=useState(false),[msg,setMsg]=useState(""),[err,setErr]=useState("");
+  const [jobs,setJobs]=useState([]),[kind,setKind]=useState("fresh"),[script,setScript]=useState(""),[title,setTitle]=useState("");
+  const load=async(t)=>setJobs((await A.list(t)).sort((a,b)=>String(b.date).localeCompare(String(a.date))));
+  const connect=async()=>{setBusy(true);setErr("");try{const t=await A.authorize(GOOGLE_CLIENT_ID);await A.assertIdentity(t);await load(t);setToken(t);setMsg("Private Drive intake connected.");}catch(e){setErr(e.message);}finally{setBusy(false);}};
+  const submit=async e=>{e.preventDefault();if(busy||!token)return;const form=e.currentTarget;const f=new FormData(form);setBusy(true);setErr("");setMsg("");try{
+    const saved=await A.save(token,{title,caption:f.get("caption"),date:f.get("date"),kind,skitId:script,originalUrl:f.get("originalUrl"),confirmed:f.get("confirmed")==="on"},f.get("video"),setMsg);
+    setJobs(rows=>[saved,...rows]);setMsg("Private master saved. Request awaiting review; nothing has been queued.");form.reset();setTitle("");setScript("");setKind("fresh");
+  }catch(e){setErr(e.message);setMsg("");}finally{setBusy(false);}};
+  const owner=fbAuth?.currentUser?.email?.toLowerCase()===A?.EMAIL;
+  return <div className="tr-overlay"><section role="dialog" aria-modal="true" aria-label="Upload a skit" className="tr-dialog">
+    <div className="tr-actions"><h2 style={{flex:1}}>Upload a skit</h2><button type="button" disabled={busy} onClick={onClose}>Close</button></div>
+    <p className="tr-muted">One private MP4 for Instagram, TikTok, YouTube and Facebook. Trial Reels use the existing trial workflow.</p>
+    {!owner?<p role="alert" className="tr-error">Sign in with your personal creator account.</p>:!token?<button onClick={connect} disabled={busy}>{busy?"Connecting…":"Connect private Drive upload"}</button>:<>
+      <form onSubmit={submit} className="tr-actions" style={{display:"grid",gap:10}}>
+        <label>Posting type<select value={kind} onChange={e=>setKind(e.target.value)} disabled={busy}><option value="fresh">Fresh skit</option><option value="regular">Regular hit repost</option></select></label>
+        <label>Link to existing script (optional)<select value={script} onChange={e=>{setScript(e.target.value);const item=scripts.find(s=>s.id===e.target.value);if(item)setTitle(item.title||"");}} disabled={busy}><option value="">No script selected</option>{scripts.map(s=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label>
+        <label>On-video title<input required maxLength={100} value={title} onChange={e=>setTitle(e.target.value)} disabled={busy}/></label>
+        <label>Caption (title and repost marker added automatically)<textarea name="caption" required maxLength={1800} rows={3} disabled={busy}/></label>
+        {kind==="regular"&&<label>Original Instagram Reel link<input name="originalUrl" type="url" required disabled={busy}/></label>}
+        <label>Posting date · 18:00 SAST<input name="date" type="date" required disabled={busy}/></label>
+        <label>Clean video · MP4 up to 100 MB<input name="video" type="file" accept=".mp4,video/mp4" required disabled={busy}/></label>
+        <label className="tr-check"><input name="confirmed" type="checkbox" required disabled={busy}/>I have the rights to post this video on all four platforms.</label>
+        <button type="submit" disabled={busy}>{busy?"Saving…":"Save publishing request"}</button>
+      </form>
+      <div className="tr-actions"><h3>Publishing requests</h3><button disabled={busy} onClick={async()=>{setBusy(true);setErr("");try{await load(token);}catch(e){setErr(e.message);}finally{setBusy(false);}}}>Refresh</button><button disabled={busy} onClick={()=>{setToken(null);setJobs([]);setMsg("");}}>Reconnect</button></div>
+      {jobs.length===0?<p className="tr-muted">No private requests yet.</p>:jobs.map(j=><article key={j.manifestId} className="tr-card"><h3>{j.title}</h3><p>{j.date} · 18:00 SAST · {String(j.status||"unknown").replaceAll("_"," ")}</p><div className="tr-actions">{["instagram","tiktok","youtube","facebook"].map(p=><span key={p} className="tr-muted">{p}: {String(j.platforms?.[p]?.status||"unknown").replaceAll("_"," ")}</span>)}</div></article>)}
+    </>}
+    {msg&&<p role="status">{msg}</p>}{err&&<p role="alert" className="tr-error">{err}</p>}
+  </section></div>;
+}
+
 function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go }) {
   const T = window.TrialReels;
   const items = data.trialReels?.items || [];
   const scripts = data.content?.items || [];
   const [view, setView] = useState("Calendar"), [filter, setFilter] = useState("all");
+  const [intakeOpen,setIntakeOpen] = useState(false);
   const [contentPlan,setContentPlan] = useState([]), [planError,setPlanError] = useState(""), [planDetail,setPlanDetail] = useState(null);
   useEffect(()=>{
     if (!registry?.active) {setContentPlan([]);setPlanError("");return;}
@@ -3083,11 +3120,13 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
     .filter(row=>!q||row.title.toLowerCase().includes(q.toLowerCase()));
   return <section className="tr-root creator-trials" aria-label="Content Calendar">
     {publisherBridge.frame}
+    {intakeOpen&&<PublishingIntake scripts={scripts} onClose={()=>setIntakeOpen(false)}/>}
     <header className="creator-workspace">
       <div><span className="creator-status" data-live={publisherLive} title={publisherHint}>{publisherLabel}</span><h2 className="creator-title">Content Calendar</h2></div>
       <div className="tr-actions">
         {["Calendar","Library"].map(option=><button key={option} aria-pressed={view===option} onClick={()=>setView(option)}>{option}</button>)}
-        <button onClick={()=>setAdd(true)}>Add reel</button>
+        <button onClick={()=>setIntakeOpen(true)}>Upload skit</button>
+        <button onClick={()=>setAdd(true)}>Add trial reel</button>
         {view==="Library"&&<button onClick={()=>importRef.current.click()}>Import</button>}
         <input hidden type="file" accept="application/json,.json" ref={importRef} onChange={importFile} aria-label="Import Trial Reels library"/>
       </div>
