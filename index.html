@@ -2953,6 +2953,25 @@ function ContentInsightsModule({data, q = "", registry, navigateToTask}) {
   </section>;
 }
 
+function mainPlanState(status) {
+  const s=String(status||"").trim();
+  if(/^(Published – verified all four|All four platforms published – verified)$/i.test(s)) return "published";
+  if(/^(Scheduled – verified all four|All four platforms queued – verified)$/i.test(s)) return "queued";
+  if(/uploaded|partial|incomplete|pending/i.test(s)&&!/reserved/i.test(s)) return "incomplete";
+  return "planned";
+}
+function contentPlanLabel(entry) {
+  if(entry.kind==="Trial Reel"){
+    if(/^Queued – verified$/i.test(entry.status))return "Queued";
+    if(/^Published – verified$/i.test(entry.status))return "Posted";
+    return "Plan only";
+  }
+  const state=mainPlanState(entry.status);
+  if(state==="published")return "Posted · 4/4";
+  if(state==="queued")return "Queued · 4/4";
+  if(state==="incomplete")return "Incomplete";
+  return entry.kind==="Fresh skit"?"Deadline":"Plan only";
+}
 function parseContentPlan(values) {
   const rows = Array.isArray(values) ? values.slice(1) : [];
   const seen = new Set();
@@ -2965,7 +2984,7 @@ function parseContentPlan(values) {
     const id = isFresh ? "fresh-"+date+"-"+time : "plan-"+code;
     if (seen.has(id)) return [];
     seen.add(id);
-    return [{id,date,time,kind,title,status,code,url:safeUrl,originalDate,views,reason,platforms,ready:isFresh&&/^(Scheduled|Published) – verified all four$/i.test(status)}];
+    return [{id,date,time,kind,title,status,code,url:safeUrl,originalDate,views,reason,platforms,ready:isFresh&&["queued","published"].includes(mainPlanState(status))}];
   });
 }
 function mergeContentPlan(plan, scripts, trialItems, jobs, month, query) {
@@ -2979,22 +2998,23 @@ function mergeContentPlan(plan, scripts, trialItems, jobs, month, query) {
     if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||item.schedOff||!date.startsWith(month)) return [];
     freshDates.add(date);
     const slot=plan.find(row=>row.kind==="Fresh skit"&&row.date===date);
-    const verified=slot&&/^(Scheduled|Published) – verified all four$/i.test(slot.status);
-    if(verified&&cleanReelTitle(slot.title).toLowerCase()!==cleanReelTitle(item.title).toLowerCase()){freshDates.delete(date);return [];}
+    const verified=slot&&["queued","published"].includes(mainPlanState(slot.status));
+    if(slot&&slot.title!=="Fresh skit deadline"&&cleanReelTitle(slot.title).toLowerCase()!==cleanReelTitle(item.title).toLowerCase()){freshDates.delete(date);return [];}
     const ready=Boolean(verified);
-    return matches(item.title)?[{id:"script-"+item.id,scriptId:item.id,date,time:slot?.time||"18:00",kind:"Fresh skit",title:item.title,status:ready?slot.status:(slot?.status||"Needs verified upload and schedule"),ready}]:[];
+    return matches(item.title)?[{id:"script-"+item.id,scriptId:item.id,date,time:slot?.time||"18:00",kind:"Fresh skit",title:item.title,status:slot?.status||"Needs verified upload and schedule",ready,platforms:slot?.platforms,reason:slot?.reason}]:[];
   });
   return [...fresh,...plan.filter(row=>row.date.startsWith(month)&&matches(row.title)&&!(row.kind==="Trial Reel"&&liveTrials.has(row.code))&&!(row.kind==="Fresh skit"&&freshDates.has(row.date)))];
 }
 
 /* Main-platform video intake. Saving is NOT scheduling or publishing. */
-function PublishingIntake({scripts, onClose}) {
+function PublishingIntake({scripts, onClose, initial={}}) {
   const A=window.AllyPublishingIntake;
   const [token,setToken]=useState(null),[busy,setBusy]=useState(false),[msg,setMsg]=useState(""),[err,setErr]=useState("");
-  const [jobs,setJobs]=useState([]),[kind,setKind]=useState("fresh"),[script,setScript]=useState(""),[title,setTitle]=useState("");
+  const [jobs,setJobs]=useState([]),[kind,setKind]=useState(initial.kind==="Regular repost"?"regular":"fresh"),[script,setScript]=useState(initial.scriptId||""),[title,setTitle]=useState(initial.title&&initial.title!=="Fresh skit deadline"?cleanReelTitle(initial.title):"");
+  const viewOnly=["queued","published"].includes(mainPlanState(initial.status));
   const load=async(t)=>setJobs((await A.list(t)).sort((a,b)=>String(b.date).localeCompare(String(a.date))));
   const connect=async()=>{setBusy(true);setErr("");try{const t=await A.authorize(GOOGLE_CLIENT_ID);await A.assertIdentity(t);await load(t);setToken(t);setMsg("Private Drive intake connected.");}catch(e){setErr(e.message);}finally{setBusy(false);}};
-  const submit=async e=>{e.preventDefault();if(busy||!token)return;const form=e.currentTarget;const f=new FormData(form);setBusy(true);setErr("");setMsg("");try{
+  const submit=async e=>{e.preventDefault();if(busy||!token||viewOnly)return;const form=e.currentTarget;const f=new FormData(form);setBusy(true);setErr("");setMsg("");try{
     const saved=await A.save(token,{title,caption:f.get("caption"),date:f.get("date"),kind,skitId:script,originalUrl:f.get("originalUrl"),confirmed:f.get("confirmed")==="on"},f.get("video"),setMsg);
     setJobs(rows=>[saved,...rows]);setMsg("Private master saved. Request awaiting review; nothing has been queued.");form.reset();setTitle("");setScript("");setKind("fresh");
   }catch(e){setErr(e.message);setMsg("");}finally{setBusy(false);}};
@@ -3003,17 +3023,17 @@ function PublishingIntake({scripts, onClose}) {
     <div className="tr-actions"><h2 style={{flex:1}}>Upload a skit</h2><button type="button" disabled={busy} onClick={onClose}>Close</button></div>
     <p className="tr-muted">One private MP4 for Instagram, TikTok, YouTube and Facebook. Trial Reels use the existing trial workflow.</p>
     {!owner?<p role="alert" className="tr-error">Sign in with your personal creator account.</p>:!token?<button onClick={connect} disabled={busy}>{busy?"Connecting…":"Connect private Drive upload"}</button>:<>
-      <form onSubmit={submit} className="tr-actions" style={{display:"grid",gap:10}}>
+      {viewOnly?<p className="tr-muted">This calendar slot is already confirmed. No new request will be created here.</p>:<form onSubmit={submit} className="tr-actions" style={{display:"grid",gap:10}}>
         <label>Posting type<select value={kind} onChange={e=>setKind(e.target.value)} disabled={busy}><option value="fresh">Fresh skit</option><option value="regular">Regular hit repost</option></select></label>
         <label>Link to existing script (optional)<select value={script} onChange={e=>{setScript(e.target.value);const item=scripts.find(s=>s.id===e.target.value);if(item)setTitle(item.title||"");}} disabled={busy}><option value="">No script selected</option>{scripts.map(s=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label>
         <label>On-video title<input required maxLength={100} value={title} onChange={e=>setTitle(e.target.value)} disabled={busy}/></label>
         <label>Caption (title and repost marker added automatically)<textarea name="caption" required maxLength={1800} rows={3} disabled={busy}/></label>
-        {kind==="regular"&&<label>Original Instagram Reel link<input name="originalUrl" type="url" required disabled={busy}/></label>}
-        <label>Posting date · 18:00 SAST<input name="date" type="date" required disabled={busy}/></label>
+        {kind==="regular"&&<label>Original Instagram Reel link<input name="originalUrl" type="url" defaultValue={initial.url||""} required disabled={busy}/></label>}
+        <label>Posting date · 18:00 SAST<input name="date" type="date" defaultValue={initial.date||""} required disabled={busy}/></label>
         <label>Clean video · MP4 up to 100 MB<input name="video" type="file" accept=".mp4,video/mp4" required disabled={busy}/></label>
         <label className="tr-check"><input name="confirmed" type="checkbox" required disabled={busy}/>I have the rights to post this video on all four platforms.</label>
         <button type="submit" disabled={busy}>{busy?"Saving…":"Save publishing request"}</button>
-      </form>
+      </form>}
       <div className="tr-actions"><h3>Publishing requests</h3><button disabled={busy} onClick={async()=>{setBusy(true);setErr("");try{await load(token);}catch(e){setErr(e.message);}finally{setBusy(false);}}}>Refresh</button><button disabled={busy} onClick={()=>{setToken(null);setJobs([]);setMsg("");}}>Reconnect</button></div>
       {jobs.length===0?<p className="tr-muted">No private requests yet.</p>:jobs.map(j=><article key={j.manifestId} className="tr-card"><h3>{j.title}</h3><p>{j.date} · 18:00 SAST · {String(j.status||"unknown").replaceAll("_"," ")}</p><div className="tr-actions"><a href={"https://drive.google.com/file/d/"+encodeURIComponent(j.driveFileId)+"/view"} target="_blank" rel="noreferrer">Private master</a><a href={"https://drive.google.com/file/d/"+encodeURIComponent(j.manifestId)+"/view"} target="_blank" rel="noreferrer">Request record</a></div><div className="tr-actions">{["instagram","tiktok","youtube","facebook"].map(p=><span key={p} className="tr-muted">{p}: {String(j.platforms?.[p]?.status||"unknown").replaceAll("_"," ")}</span>)}</div></article>)}
     </>}
@@ -3026,7 +3046,7 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
   const items = data.trialReels?.items || [];
   const scripts = data.content?.items || [];
   const [view, setView] = useState("Calendar"), [filter, setFilter] = useState("all");
-  const [intakeOpen,setIntakeOpen] = useState(false);
+  const [intakeOpen,setIntakeOpen] = useState(null);
   const [contentPlan,setContentPlan] = useState([]), [planError,setPlanError] = useState(""), [planDetail,setPlanDetail] = useState(null);
   useEffect(()=>{
     if (!registry?.active) {setContentPlan([]);setPlanError("");return;}
@@ -3135,12 +3155,12 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
   for (const events of byDay.values()) events.sort((a,b)=>a.time.localeCompare(b.time));
   return <section className="tr-root creator-trials" aria-label="Content Calendar">
     {publisherBridge.frame}
-    {intakeOpen&&<PublishingIntake scripts={scripts} onClose={()=>setIntakeOpen(false)}/>}
+    {intakeOpen&&<PublishingIntake scripts={scripts} initial={intakeOpen} onClose={()=>setIntakeOpen(null)}/>}
     <header className="creator-workspace">
       <div><span className="creator-status" data-live={publisherLive} title={publisherHint}>{publisherLabel}</span><h2 className="creator-title">Content Calendar</h2></div>
       <div className="tr-actions">
         {["Calendar","Library"].map(option=><button key={option} aria-pressed={view===option} onClick={()=>setView(option)}>{option==="Library"?"Manage trial queue":option}</button>)}
-        <button onClick={()=>setIntakeOpen(true)}>Upload skit</button>
+        <button onClick={()=>setIntakeOpen({})}>Upload skit</button>
         <button onClick={()=>setAdd(true)}>Add trial reel</button>
         {view==="Library"&&<button onClick={()=>importRef.current.click()}>Import</button>}
         <input hidden type="file" accept="application/json,.json" ref={importRef} onChange={importFile} aria-label="Import Trial Reels library"/>
@@ -3182,15 +3202,17 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
               <span>{index+1}</span>
               {(byDay.get(day)||[]).map(({item,entry,time})=>item?<button key={item.id} title={time+" · Trial Reel · "+item.title+" · "+item.status} data-kind="trial" data-status={item.status} onClick={()=>setFocus(item.id)}>
                 <time>{time} · Trial · {item.status==="scheduled"?"Queued":item.status==="posted"?"Posted":"Planned"}</time><span>{item.title}</span>
-              </button>:<button key={entry.id} data-kind={entry.kind==="Fresh skit"?"fresh":entry.kind==="Regular repost"?"regular":"trial"} data-status={entry.kind==="Fresh skit"?(entry.ready?"ready":"needs-upload"):"planned"} title={entry.title+" · "+entry.status} onClick={()=>entry.scriptId?navigateToTask({id:entry.scriptId,navTab:"content",navSub:"content",navOpenId:entry.scriptId}):entry.kind==="Fresh skit"?go("content"):setPlanDetail(entry)}>
-                <time>{time?time+" · ":""}{entry.kind==="Fresh skit"?"Fresh":entry.kind==="Regular repost"?"Repost":"Trial"} · {entry.kind==="Fresh skit"?(entry.ready?(entry.status.startsWith("Published")?"Posted":"Queued"):"Deadline"):entry.scriptId?entry.status:"Plan only"}</time><span>{entry.title}</span>
+              </button>:<button key={entry.id} data-kind={entry.kind==="Fresh skit"?"fresh":entry.kind==="Regular repost"?"regular":"trial"} data-status={entry.kind==="Fresh skit"?(entry.ready?"ready":"needs-upload"):"planned"} title={entry.title+" · "+entry.status} onClick={()=>setPlanDetail(entry)}>
+                <time>{time?time+" · ":""}{entry.kind==="Fresh skit"?"Fresh":entry.kind==="Regular repost"?"Repost":"Trial"} · {contentPlanLabel(entry)}</time><span>{entry.title}</span>
               </button>)}
             </div>;
           })}
         </div>
       </section>
     </>}
-    {planDetail&&<div className="tr-overlay" onClick={()=>setPlanDetail(null)}><section role="dialog" aria-modal="true" aria-label="Content plan details" className="tr-dialog" onClick={e=>e.stopPropagation()}><div className="tr-heading"><h2>{planDetail.title}</h2><button onClick={()=>setPlanDetail(null)}>Close</button></div><p><strong>{planDetail.kind}</strong> · {planDetail.date} {planDetail.time} SAST</p><p>{planDetail.status}</p><p>Original: {planDetail.originalDate} · {planDetail.views} views</p><p>{planDetail.reason}</p><p>Platforms: {planDetail.platforms}</p><div className="tr-actions"><a href={planDetail.url} target="_blank" rel="noopener noreferrer">View original</a><a href={"https://docs.google.com/spreadsheets/d/"+SKIT_REGISTRY_ID+"/edit#gid=91227001"} target="_blank" rel="noopener noreferrer">Edit private plan</a></div></section></div>}
+    {planDetail&&<div className="tr-overlay" onClick={()=>setPlanDetail(null)}><section role="dialog" aria-modal="true" aria-label="Content plan details" className="tr-dialog" onClick={e=>e.stopPropagation()}><div className="tr-heading"><h2>{planDetail.title}</h2><button onClick={()=>setPlanDetail(null)}>Close</button></div><p><strong>{planDetail.kind}</strong> · {planDetail.date} {planDetail.time} SAST</p><p>{planDetail.status}</p>{planDetail.originalDate&&<p>Original: {planDetail.originalDate}{planDetail.views?" · "+planDetail.views+" views":""}</p>}{planDetail.reason&&<p>{planDetail.reason}</p>}
+    {planDetail.kind==="Trial Reel"?<p>Platform: Instagram · Trial</p>:<><div className="tr-actions" aria-label="Platform scheduling status">{["Instagram","TikTok","YouTube Shorts","Facebook"].map(p=><span key={p} className="tr-muted">{p}: {mainPlanState(planDetail.status)==="published"?"Posted (verified)":mainPlanState(planDetail.status)==="queued"?"Queued (verified)":"Not confirmed here"}</span>)}</div><p className="tr-muted">Calendar status is the last verified plan status. Individual request status is available in private publishing intake.</p></>}
+    <div className="tr-actions">{planDetail.url&&<a href={planDetail.url} target="_blank" rel="noopener noreferrer">View original</a>}{planDetail.scriptId&&<button onClick={()=>{const id=planDetail.scriptId;setPlanDetail(null);navigateToTask({id,navTab:"content",navSub:"content",navOpenId:id});}}>Open linked script</button>}{planDetail.kind!=="Trial Reel"&&<button onClick={()=>{setIntakeOpen(planDetail);setPlanDetail(null);}}> {["queued","published"].includes(mainPlanState(planDetail.status))?"View publishing requests":"Upload / view publishing request"}</button>}<a href={"https://docs.google.com/spreadsheets/d/"+SKIT_REGISTRY_ID+"/edit#gid=91227001"} target="_blank" rel="noopener noreferrer">Edit private plan</a></div></section></div>}
     {selected&&<div className="tr-overlay" onClick={()=>setFocus(null)}><section role="dialog" aria-modal="true" aria-label="Trial reel details" className="tr-dialog" onClick={e=>e.stopPropagation()}><div className="tr-heading"><h2>{selected.title}</h2><button onClick={()=>setFocus(null)} aria-label="Close reel details">Close</button></div>{feedback()}<iframe title={'Video preview: '+selected.title} src={'https://drive.google.com/file/d/'+selected.sourceVideo.fileId+'/preview'} allow="fullscreen" className="tr-video"/><div className="tr-actions"><a href={link(selected.sourceVideo.fileId)} target="_blank" rel="noopener noreferrer">Open / download video</a><a href={selected.originalUrl} target="_blank" rel="noopener noreferrer">Original Instagram post</a><button disabled={!selected.skitId} onClick={()=>navigateToTask({id:selected.skitId,navTab:'content',navSub:'content',navOpenId:selected.skitId})}>{selected.skitId?'Open linked script':'Script not found in registry'}</button></div><label>Caption<textarea disabled={selected.status==='scheduled'} value={selected.caption} maxLength={2200} onChange={e=>patch(selected.id,{caption:e.target.value})}/></label><button onClick={()=>navigator.clipboard.writeText(selected.caption).then(()=>setMessage('Caption copied.')).catch(()=>setError('Could not copy. Select and copy the caption.'))}>Copy caption</button><label>Previous Trial Reel<select disabled={selected.status==='posted'||selected.status==='scheduled'} value={selected.priorTrial} onChange={e=>patch(selected.id,{priorTrial:e.target.value,...(e.target.value!=='no'?{status:'available',plannedAt:null}:{})})}><option value="unknown">Not confirmed</option><option value="no">Never trialled</option><option value="yes">Already trialled</option></select></label><p className="tr-muted">{dateLabel(selected.plannedAt)}{selected.plannedAt?' SAST':''}</p><div className="tr-actions"><button disabled={!canReschedule(selected)&&!!T.eligibility(selected)} onClick={()=>openPlanner(selected)}>{canReschedule(selected)?'Reschedule':'Plan date'}</button>{selected.plannedAt&&!['posted','scheduled'].includes(selected.status)&&<button onClick={()=>patch(selected.id,{plannedAt:null,status:'available'})}>Remove plan</button>}<button onClick={()=>setMessage(T.publishingCheck(selected).reason)}>Check publishing readiness</button>{selected.publishingJobId&&selected.plannedAt&&selected.status==='planned'&&<button disabled={!publisher.granted} onClick={()=>publishingCommand('queue',selected)}>Queue trial</button>}{selected.status==='scheduled'&&<button onClick={()=>publishingCommand('cancel',selected)}>Cancel publishing job</button>}{selected.publishError&&<p role="alert" className="tr-error">{selected.publishError}</p>}<button disabled={!!T.eligibility(selected)} onClick={()=>{setPostedForm(selected.id);setFocus(null);}}>Record posted trial</button>{selected.status==='posted'&&<button onClick={()=>{setResultsForm(selected.id);setFocus(null);}}>Record trial results</button>}</div>{selected.trialUrl&&<a href={selected.trialUrl} target="_blank" rel="noopener noreferrer">Open posted trial</a>}{metricTable(selected)}</section></div>}
     {add&&<div className="tr-overlay"><form className="tr-dialog" role="dialog" aria-modal="true" aria-label="Add Trial Reel" onSubmit={submitNew}><h2>Add Trial Reel</h2>{feedback()}<label>Video title (if script unavailable)<input name="title"/></label><label>Original script<select name="skitId"><option value="">No matching script yet</option>{scripts.map(s=><option value={s.id} key={s.id}>{s.title}</option>)}</select></label><label>Original reel ID<input name="originalMediaId" required inputMode="numeric"/></label><label>Original Instagram link<input name="originalUrl" required type="url"/></label><label>Drive video link<input name="fileId" required/></label><label>Video name<input name="name"/></label><label>Caption<textarea name="caption" maxLength={2200}/></label><label>Has this been trialled?<select name="priorTrial"><option value="unknown">Not confirmed</option><option value="no">No</option><option value="yes">Yes</option></select></label><div className="tr-actions"><button type="submit">Save reel</button><button type="button" onClick={()=>setAdd(false)}>Cancel</button></div></form></div>}
     {planner&&<div className="tr-overlay"><form className="tr-dialog" role="dialog" aria-modal="true" aria-label="Plan Trial Reel" onSubmit={e=>{e.preventDefault();run(()=>{const f=new FormData(e.currentTarget);const local=f.get('planDate')+'T'+f.get('planTime');const item=items.find(i=>i.id===planner.id);if(!item)throw Error('This trial is no longer in the library.');if(planner.reschedule){if(!canReschedule(item)||!publisher.granted)throw Error('Connect publishing and confirm the trial is still scheduled.');const planned=T.plan({...item,status:'available',serverState:null},local);publishingCommand('queue',{...item,plannedAt:planned.plannedAt});}else{const planned=T.plan(item,local);patch(planned.id,{plannedAt:planned.plannedAt,status:planned.status});setMessage('Planned date saved. This video has not been queued yet.');}setPlanner(null);});}}><h2>{planner.reschedule?"Reschedule Trial Reel":"Plan Trial Reel"}</h2>{feedback()}<p>{items.find(i=>i.id===planner.id)?.title}</p><label>Date · South Africa<input name="planDate" type="date" required defaultValue={planner.local.slice(0,10)}/></label><label>Time · South Africa<input name="planTime" type="time" required defaultValue={planner.local.slice(11)}/></label><p className="tr-notice">{planner.reschedule?"The queue will confirm the new publishing date.":"This saves a plan. Queue the video separately to enable automatic publishing."}</p><div className="tr-actions"><button type="submit" disabled={planner.reschedule&&!publisher.granted}>{planner.reschedule?"Save new publishing time":"Save planned date"}</button><button type="button" onClick={()=>setPlanner(null)}>Cancel</button></div></form></div>}
