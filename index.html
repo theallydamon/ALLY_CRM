@@ -155,9 +155,11 @@ html,body,#root{height:100%;margin:0;background:#0B0B0D;font-family:-apple-syste
 .creator-calendar .tr-day button time { display:block; margin-bottom:2px; color:#e5d8ff; font:.68rem var(--perf-code); }
 .content-plan-legend{display:flex;flex-wrap:wrap;gap:8px 14px;margin:0 0 14px;font-size:.76rem;color:#e5d8ff}
 .content-plan-legend span[data-kind]{border-left:3px solid #c6adff;padding-left:7px}
-.content-plan-legend span[data-kind="fresh"]{border-color:#54d9b3}
+.content-plan-legend span[data-kind="fresh"][data-status="needs-upload"]{border-color:#f87171}
+.content-plan-legend span[data-kind="fresh"][data-status="ready"]{border-color:#54d9b3}
 .content-plan-legend span[data-kind="regular"]{border-color:#f7cc75}
-.creator-calendar .tr-day button[data-kind="fresh"]{border-color:#54d9b3;background:#54d9b326}
+.creator-calendar .tr-day button[data-kind="fresh"]{border-color:#f87171;background:#f8717126}
+.creator-calendar .tr-day button[data-kind="fresh"][data-status="ready"]{border-color:#54d9b3;background:#54d9b326}
 .creator-calendar .tr-day button[data-kind="regular"]{border-color:#f7cc75;background:#f7cc7528}
 .creator-calendar .tr-day button[data-kind="trial"][data-status="planned"]{border-color:#c6adff;background:#c6adff20}
 .creator-calendar .tr-day button span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; overflow-wrap:anywhere; }
@@ -2963,7 +2965,7 @@ function parseContentPlan(values) {
     const id = isFresh ? "fresh-"+date+"-"+time : "plan-"+code;
     if (seen.has(id)) return [];
     seen.add(id);
-    return [{id,date,time,kind,title,status,code,url:safeUrl,originalDate,views,reason,platforms}];
+    return [{id,date,time,kind,title,status,code,url:safeUrl,originalDate,views,reason,platforms,ready:isFresh&&/^(Scheduled|Published) – verified all four$/i.test(status)}];
   });
 }
 function mergeContentPlan(plan, scripts, trialItems, jobs, month, query) {
@@ -2976,7 +2978,11 @@ function mergeContentPlan(plan, scripts, trialItems, jobs, month, query) {
     const date = String(item.scheduledFor||"").slice(0,10);
     if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||item.schedOff||!date.startsWith(month)) return [];
     freshDates.add(date);
-    return matches(item.title)?[{id:"script-"+item.id,scriptId:item.id,date,time:"",kind:"Fresh skit",title:item.title,status:item.status==="Posted"?"Posted":"Scheduled in CRM"}]:[];
+    const slot=plan.find(row=>row.kind==="Fresh skit"&&row.date===date);
+    const verified=slot&&/^(Scheduled|Published) – verified all four$/i.test(slot.status);
+    if(verified&&cleanReelTitle(slot.title).toLowerCase()!==cleanReelTitle(item.title).toLowerCase()){freshDates.delete(date);return [];}
+    const ready=Boolean(verified);
+    return matches(item.title)?[{id:"script-"+item.id,scriptId:item.id,date,time:slot?.time||"18:00",kind:"Fresh skit",title:item.title,status:ready?slot.status:(slot?.status||"Needs verified upload and schedule"),ready}]:[];
   });
   return [...fresh,...plan.filter(row=>row.date.startsWith(month)&&matches(row.title)&&!(row.kind==="Trial Reel"&&liveTrials.has(row.code))&&!(row.kind==="Fresh skit"&&freshDates.has(row.date)))];
 }
@@ -3160,7 +3166,7 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
             <button onClick={()=>changeMonth(1)} aria-label="Next month">›</button>
           </div>
         </header>
-        <div className="content-plan-legend" aria-label="Calendar legend"><span data-kind="fresh">Fresh skit</span><span data-kind="regular">Regular repost</span><span data-kind="trial">Trial Reel</span><span>Plan only ≠ queued</span></div>
+        <div className="content-plan-legend" aria-label="Calendar legend"><span data-kind="fresh" data-status="needs-upload">Fresh · needs upload or scheduling</span><span data-kind="fresh" data-status="ready">Fresh · confirmed</span><span data-kind="regular">Regular repost</span><span data-kind="trial">Trial Reel</span><span>Plan only ≠ queued</span></div>
         <div className="tr-calendar">
           {["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(day=><strong key={day}>{day}</strong>)}
           {Array.from({length:padding},(_,index)=><div key={"pad"+index}/>)}
@@ -3176,8 +3182,8 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
               <span>{index+1}</span>
               {(byDay.get(day)||[]).map(({item,entry,time})=>item?<button key={item.id} title={time+" · Trial Reel · "+item.title+" · "+item.status} data-kind="trial" data-status={item.status} onClick={()=>setFocus(item.id)}>
                 <time>{time} · Trial · {item.status==="scheduled"?"Queued":item.status==="posted"?"Posted":"Planned"}</time><span>{item.title}</span>
-              </button>:<button key={entry.id} data-kind={entry.kind==="Fresh skit"?"fresh":entry.kind==="Regular repost"?"regular":"trial"} data-status="planned" title={entry.title+" · "+entry.status} onClick={()=>entry.scriptId?navigateToTask({id:entry.scriptId,navTab:"content",navSub:"content",navOpenId:entry.scriptId}):entry.kind==="Fresh skit"?go("content"):setPlanDetail(entry)}>
-                <time>{time?time+" · ":""}{entry.kind==="Fresh skit"?"Fresh":entry.kind==="Regular repost"?"Repost":"Trial"} · {entry.scriptId?entry.status:entry.kind==="Fresh skit"?"Deadline":"Plan only"}</time><span>{entry.title}</span>
+              </button>:<button key={entry.id} data-kind={entry.kind==="Fresh skit"?"fresh":entry.kind==="Regular repost"?"regular":"trial"} data-status={entry.kind==="Fresh skit"?(entry.ready?"ready":"needs-upload"):"planned"} title={entry.title+" · "+entry.status} onClick={()=>entry.scriptId?navigateToTask({id:entry.scriptId,navTab:"content",navSub:"content",navOpenId:entry.scriptId}):entry.kind==="Fresh skit"?go("content"):setPlanDetail(entry)}>
+                <time>{time?time+" · ":""}{entry.kind==="Fresh skit"?"Fresh":entry.kind==="Regular repost"?"Repost":"Trial"} · {entry.kind==="Fresh skit"?(entry.ready?(entry.status.startsWith("Published")?"Posted":"Queued"):"Deadline"):entry.scriptId?entry.status:"Plan only"}</time><span>{entry.title}</span>
               </button>)}
             </div>;
           })}
