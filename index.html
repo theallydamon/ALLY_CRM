@@ -153,18 +153,7 @@ html,body,#root{height:100%;margin:0;background:#0B0B0D;font-family:-apple-syste
 .creator-calendar .tr-day button[data-status="posted"] { background:#5ce2c530; border-color:#5ce2c5; }
 .creator-calendar .tr-day button[data-status="planned"] { background:#f7cc7528; border-color:#f7cc75; }
 .creator-calendar .tr-day button time { display:block; margin-bottom:2px; color:#e5d8ff; font:.68rem var(--perf-code); }
-.content-plan-legend{display:flex;flex-wrap:wrap;gap:8px 14px;margin:0 0 14px;font-size:.76rem;color:#e5d8ff}
-.content-plan-legend span[data-kind]{border-left:3px solid #c6adff;padding-left:7px}
-.content-plan-legend span[data-kind="fresh"][data-status="needs-upload"]{border-color:#f87171}
-.content-plan-legend span[data-kind="fresh"][data-status="incomplete"]{border-color:#fbbf24}
-.creator-calendar .tr-day button[data-kind="fresh"][data-status="incomplete"]{border-color:#fbbf24;background:#fbbf2426}
-.content-plan-legend span[data-kind="fresh"][data-status="ready"]{border-color:#54d9b3}
-.content-plan-legend span[data-kind="regular"]{border-color:#f7cc75}
-.creator-calendar .tr-day button[data-kind="fresh"]{border-color:#f87171;background:#f8717126}
-.creator-calendar .tr-day button[data-kind="fresh"][data-status="ready"]{border-color:#54d9b3;background:#54d9b326}
-.creator-calendar .tr-day button[data-kind="regular"]{border-color:#f7cc75;background:#f7cc7528}
-.creator-calendar .tr-day button[data-kind="trial"][data-status="planned"]{border-color:#c6adff;background:#c6adff20}
-.creator-calendar .tr-day button span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; overflow-wrap:anywhere; }
+.content-plan-legend{display:flex;flex-wrap:wrap;gap:8px 14px;margin:0 0 14px;font-size:.76rem;color:#e5d8ff}.content-plan-legend span[data-status]{border-left:3px solid;padding-left:7px}.content-plan-legend span[data-status="needs-upload"]{border-color:#f87171}.content-plan-legend span[data-status="incomplete"]{border-color:#fbbf24}.content-plan-legend span[data-status="ready"]{border-color:#54d9b3}.creator-calendar .tr-day button[data-status="needs-upload"]{border-color:#f87171;background:#f8717126}.creator-calendar .tr-day button[data-status="incomplete"]{border-color:#fbbf24;background:#fbbf2426}.creator-calendar .tr-day button[data-status="ready"]{border-color:#54d9b3;background:#54d9b326}.creator-calendar .tr-day button time strong{font-weight:850;color:#fff;letter-spacing:.025em} .creator-calendar .tr-day button span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; overflow-wrap:anywhere; }
 @media(max-width:1020px) { .perf-overview { grid-template-columns:minmax(0,1fr); } .perf-pie { max-width:330px; } }
 @media(max-width:600px) {
   .perf-page,.tr-root.creator-trials { padding-inline:11px; }
@@ -2962,6 +2951,14 @@ function mainPlanState(status) {
   if(/uploaded|partial|incomplete|pending/i.test(s)&&!/reserved/i.test(s)) return "incomplete";
   return "planned";
 }
+function calendarPlanColour(entry) {
+  if(entry.kind==="Trial Reel"){
+    if(/^(Queued|Published) – verified$/i.test(entry.status))return "ready";
+    return /uploaded|partial|incomplete|pending|awaiting/i.test(entry.status)?"incomplete":"needs-upload";
+  }
+  const state=mainPlanState(entry.status);
+  return ["queued","published"].includes(state)?"ready":state==="incomplete"?"incomplete":"needs-upload";
+}
 function contentPlanLabel(entry) {
   if(entry.kind==="Trial Reel"){
     if(/^Queued – verified$/i.test(entry.status))return "Queued";
@@ -3191,7 +3188,7 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
             <button onClick={()=>changeMonth(1)} aria-label="Next month">›</button>
           </div>
         </header>
-        <div className="content-plan-legend" aria-label="Calendar legend"><span data-kind="fresh" data-status="needs-upload">Fresh · needs upload</span><span data-kind="fresh" data-status="incomplete">Fresh · awaiting confirmation</span><span data-kind="fresh" data-status="ready">Fresh · confirmed</span><span data-kind="regular">Regular repost</span><span data-kind="trial">Trial Reel</span><span>Plan only ≠ queued</span></div>
+        <div className="content-plan-legend" aria-label="Calendar legend"><span data-status="needs-upload">Not scheduled</span><span data-status="incomplete">Awaiting confirmation</span><span data-status="ready">Confirmed</span><span>🎬 Fresh · ⭐ Repost · 🧪 Trial</span></div>
         <div className="tr-calendar">
           {["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(day=><strong key={day}>{day}</strong>)}
           {Array.from({length:padding},(_,index)=><div key={"pad"+index}/>)}
@@ -3205,10 +3202,10 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
                 if(item&&(canReschedule(item)||!T.eligibility(item))) setPlanner({id:item.id,local:day+"T"+(T.localTime(item.plannedAt).slice(11)||"18:00"),reschedule:canReschedule(item)});
               }}>
               <span>{index+1}</span>
-              {(byDay.get(day)||[]).map(({item,entry,time})=>item?<button key={item.id} title={time+" · Trial Reel · "+item.title+" · "+item.status} data-kind="trial" data-status={item.status} onClick={()=>setFocus(item.id)}>
-                <time>{time} · Trial · {item.status==="scheduled"?"Queued":item.status==="posted"?"Posted":"Planned"}</time><span>{item.title}</span>
-              </button>:<button key={entry.id} data-kind={entry.kind==="Fresh skit"?"fresh":entry.kind==="Regular repost"?"regular":"trial"} data-status={entry.kind==="Fresh skit"?(entry.ready?"ready":mainPlanState(entry.status)==="incomplete"?"incomplete":"needs-upload"):"planned"} title={entry.title+" · "+entry.status} onClick={()=>entry.kind!=="Trial Reel"?setIntakeOpen(entry):setPlanDetail(entry)}>
-                <time>{time?time+" · ":""}{entry.kind==="Fresh skit"?"Fresh":entry.kind==="Regular repost"?"Repost":"Trial"} · {contentPlanLabel(entry)}</time><span>{entry.title}</span>
+              {(byDay.get(day)||[]).map(({item,entry,time})=>item?<button key={item.id} title={time+" · Trial Reel · "+item.title+" · "+item.status} data-kind="trial" data-status={item.status==="posted"||item.status==="scheduled"?"ready":"needs-upload"} onClick={()=>setFocus(item.id)}>
+                <time>{time} · <strong>🧪 TRIAL</strong> · {item.status==="scheduled"?"Queued":item.status==="posted"?"Posted":"Planned"}</time><span>{item.title}</span>
+              </button>:<button key={entry.id} data-kind={entry.kind==="Fresh skit"?"fresh":entry.kind==="Regular repost"?"regular":"trial"} data-status={calendarPlanColour(entry)} title={entry.title+" · "+entry.status} onClick={()=>entry.kind!=="Trial Reel"?setIntakeOpen(entry):setPlanDetail(entry)}>
+                <time>{time?time+" · ":""}<strong>{entry.kind==="Fresh skit"?"🎬 FRESH":entry.kind==="Regular repost"?"⭐ REPOST":"🧪 TRIAL"}</strong> · {contentPlanLabel(entry)}</time><span>{entry.title}</span>
               </button>)}
             </div>;
           })}
