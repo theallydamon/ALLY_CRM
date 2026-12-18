@@ -27,7 +27,7 @@
 <script src="task-text.js"></script>
 <script src="task-files.js"></script>
 <script src="trial-reels.js?v=1"></script>
-<script src="publishing-intake.js?v=2"></script>
+<script src="publishing-intake.js?v=4"></script>
 <link rel="stylesheet" href="trial-reels.css?v=1" />
 <script src="functions/brand-finance.js?v=20261031-practical"></script>
 <script src="functions/brand-identity.js?v=20261031-practical"></script>
@@ -156,6 +156,8 @@ html,body,#root{height:100%;margin:0;background:#0B0B0D;font-family:-apple-syste
 .content-plan-legend{display:flex;flex-wrap:wrap;gap:8px 14px;margin:0 0 14px;font-size:.76rem;color:#e5d8ff}
 .content-plan-legend span[data-kind]{border-left:3px solid #c6adff;padding-left:7px}
 .content-plan-legend span[data-kind="fresh"][data-status="needs-upload"]{border-color:#f87171}
+.content-plan-legend span[data-kind="fresh"][data-status="incomplete"]{border-color:#fbbf24}
+.creator-calendar .tr-day button[data-kind="fresh"][data-status="incomplete"]{border-color:#fbbf24;background:#fbbf2426}
 .content-plan-legend span[data-kind="fresh"][data-status="ready"]{border-color:#54d9b3}
 .content-plan-legend span[data-kind="regular"]{border-color:#f7cc75}
 .creator-calendar .tr-day button[data-kind="fresh"]{border-color:#f87171;background:#f8717126}
@@ -2969,7 +2971,7 @@ function contentPlanLabel(entry) {
   const state=mainPlanState(entry.status);
   if(state==="published")return "Posted · 4/4";
   if(state==="queued")return "Queued · 4/4";
-  if(state==="incomplete")return "Incomplete";
+  if(state==="incomplete")return /3\/4/.test(entry.status)?"Awaiting · 3/4":"Awaiting confirmation";
   return entry.kind==="Fresh skit"?"Deadline":"Plan only";
 }
 function parseContentPlan(values) {
@@ -3009,22 +3011,24 @@ function mergeContentPlan(plan, scripts, trialItems, jobs, month, query) {
 /* Main-platform video intake. Saving is NOT scheduling or publishing. */
 function PublishingIntake({scripts, onClose, onSaved=()=>{}, initial={}}) {
   const A=window.AllyPublishingIntake;
-  const [token,setToken]=useState(null),[busy,setBusy]=useState(false),[msg,setMsg]=useState(""),[err,setErr]=useState("");
+  const [token,setToken]=useState(()=>A.sessionToken()),[busy,setBusy]=useState(false),[msg,setMsg]=useState(""),[err,setErr]=useState("");
   const [jobs,setJobs]=useState([]),[kind,setKind]=useState(initial.kind==="Regular repost"?"regular":"fresh"),[script,setScript]=useState(initial.scriptId||""),[title,setTitle]=useState(initial.title&&initial.title!=="Fresh skit deadline"?cleanReelTitle(initial.title):"");
   const existingSlot=jobs.find(j=>initial.date&&j.date===initial.date&&j.status!=="cancelled");
-  const viewOnly=!!existingSlot||["queued","published"].includes(mainPlanState(initial.status));
+  const viewOnly=!!existingSlot||["queued","published"].includes(mainPlanState(initial.status))||mainPlanState(initial.status)==="incomplete";
   const load=async(t)=>setJobs((await A.list(t)).sort((a,b)=>String(b.date).localeCompare(String(a.date))));
+  useEffect(()=>{if(token&&fbAuth?.currentUser?.email?.toLowerCase()===A?.EMAIL){let cancelled=false;A.list(token).then(rows=>{if(!cancelled)setJobs(rows.sort((a,b)=>String(b.date).localeCompare(String(a.date))));}).catch(e=>{if(!cancelled){setErr(e.message);setToken(null);}});return ()=>{cancelled=true;};}},[token]);
   const connect=async()=>{setBusy(true);setErr("");try{const t=await A.authorize(GOOGLE_CLIENT_ID);await A.assertIdentity(t);await load(t);setToken(t);setMsg("Private Drive intake connected.");}catch(e){setErr(e.message);}finally{setBusy(false);}};
-  const submit=async e=>{e.preventDefault();if(busy||!token||viewOnly)return;const form=e.currentTarget;const f=new FormData(form);setBusy(true);setErr("");setMsg("");try{
-    const saved=await A.save(token,{title,caption:f.get("caption"),date:f.get("date"),kind,skitId:script,originalUrl:f.get("originalUrl"),confirmed:f.get("confirmed")==="on"},f.get("video"),setMsg);
+  const submit=async e=>{e.preventDefault();if(busy||viewOnly)return;const form=e.currentTarget;const f=new FormData(form);setBusy(true);setErr("");setMsg("");try{
+    const usableToken=await A.authorize(GOOGLE_CLIENT_ID);await A.assertIdentity(usableToken);setToken(usableToken);
+    const saved=await A.save(usableToken,{title,caption:f.get("caption"),date:f.get("date"),kind,skitId:script,originalUrl:f.get("originalUrl"),confirmed:f.get("confirmed")==="on"},f.get("video"),setMsg);
     setJobs(rows=>[saved,...rows]);onSaved(saved);setMsg("Private master saved. Request awaiting scheduling; nothing has been queued.");form.reset();setTitle("");setScript("");setKind("fresh");
   }catch(e){setErr(e.message);setMsg("");}finally{setBusy(false);}};
   const owner=fbAuth?.currentUser?.email?.toLowerCase()===A?.EMAIL;
   return <div className="tr-overlay"><section role="dialog" aria-modal="true" aria-label="Upload a skit" className="tr-dialog">
-    <div className="tr-actions"><h2 style={{flex:1}}>Upload a skit</h2><button type="button" disabled={busy} onClick={onClose}>Close</button></div>
-    <p className="tr-muted">One private MP4 for Instagram, TikTok, YouTube and Facebook. Trial Reels use the existing trial workflow.</p>
-    {!owner?<p role="alert" className="tr-error">Sign in with your personal creator account.</p>:!token?<button onClick={connect} disabled={busy}>{busy?"Connecting…":"Connect private Drive upload"}</button>:<>
-      {viewOnly?<p className="tr-muted">{existingSlot?"A private video is already uploaded for this date. Check the request below for scheduling status.":"This calendar slot is already confirmed. No new request will be created here."}</p>:<form onSubmit={submit} className="tr-actions" style={{display:"grid",gap:10}}>
+    <div className="tr-actions"><h2 style={{flex:1}}>{initial.date?(mainPlanState(initial.status)==="planned"?"Upload skit":initial.title||"Publishing details"):"Upload a skit"}</h2><button type="button" disabled={busy} onClick={onClose}>Close</button></div>
+    {initial.date&&<p><strong>{initial.kind||"Fresh skit"} · {initial.date} · {initial.time||"18:00"} SAST</strong><br/>{initial.status}</p>}<p className="tr-muted">Instagram · TikTok · YouTube Shorts · Facebook</p>
+    {!owner?<p role="alert" className="tr-error">Sign in with your personal creator account.</p>:<>
+      {viewOnly?<p className="tr-muted">{existingSlot?"A private video is already uploaded for this date.":mainPlanState(initial.status)==="incomplete"?"Video uploaded; scheduling is not yet fully verified.":"This calendar slot is already confirmed."}</p>:<form onSubmit={submit} className="tr-actions" style={{display:"grid",gap:10}}>
         <label>Posting type<select value={kind} onChange={e=>setKind(e.target.value)} disabled={busy}><option value="fresh">Fresh skit</option><option value="regular">Regular hit repost</option></select></label>
         <label>Link to existing script{kind==="fresh"?" (required)":" (optional)"}<select required={kind==="fresh"} value={script} onChange={e=>{setScript(e.target.value);const item=scripts.find(s=>s.id===e.target.value);if(item)setTitle(item.title||"");}} disabled={busy}><option value="">No script selected</option>{scripts.map(s=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label>
         <label>On-video title<input required maxLength={100} value={title} onChange={e=>setTitle(e.target.value)} disabled={busy}/></label>
@@ -3035,8 +3039,8 @@ function PublishingIntake({scripts, onClose, onSaved=()=>{}, initial={}}) {
         <label className="tr-check"><input name="confirmed" type="checkbox" required disabled={busy}/>I have the rights to post this video on all four platforms.</label>
         <button type="submit" disabled={busy}>{busy?"Saving…":"Save publishing request"}</button>
       </form>}
-      <div className="tr-actions"><h3>Publishing requests</h3><button disabled={busy} onClick={async()=>{setBusy(true);setErr("");try{await load(token);}catch(e){setErr(e.message);}finally{setBusy(false);}}}>Refresh</button><button disabled={busy} onClick={()=>{setToken(null);setJobs([]);setMsg("");}}>Reconnect</button></div>
-      {jobs.length===0?<p className="tr-muted">No private requests yet.</p>:jobs.map(j=><article key={j.manifestId} className="tr-card"><h3>{j.title}</h3><p>{j.date} · 18:00 SAST · {String(j.status||"unknown").replaceAll("_"," ")}</p><div className="tr-actions"><a href={"https://drive.google.com/file/d/"+encodeURIComponent(j.driveFileId)+"/view"} target="_blank" rel="noreferrer">Private master</a><a href={"https://drive.google.com/file/d/"+encodeURIComponent(j.manifestId)+"/view"} target="_blank" rel="noreferrer">Request record</a></div><div className="tr-actions">{["instagram","tiktok","youtube","facebook"].map(p=><span key={p} className="tr-muted">{p}: {String(j.platforms?.[p]?.status||"unknown").replaceAll("_"," ")}</span>)}</div></article>)}
+      <div className="tr-actions"><h3>{initial.date?"Video and status":"Publishing requests"}</h3>{!token?<button disabled={busy} onClick={connect}>{busy?"Connecting…":"Load private video and status"}</button>:<><button disabled={busy} onClick={async()=>{setBusy(true);setErr("");try{await load(token);}catch(e){setErr(e.message);}finally{setBusy(false);}}}>Refresh</button><button disabled={busy} onClick={()=>{A.forgetAuthorization();setToken(null);setJobs([]);setMsg("");}}>Disconnect</button></>}</div>
+      {!token?null:(initial.date?jobs.filter(j=>j.date===initial.date&&j.status!=="cancelled"):jobs).length===0?<p className="tr-muted">No private request for this slot.</p>:(initial.date?jobs.filter(j=>j.date===initial.date&&j.status!=="cancelled"):jobs).map(j=><article key={j.manifestId} className="tr-card"><h3>{j.title}</h3><p>{j.date} · 18:00 SAST · {String(j.status||"unknown").replaceAll("_"," ")}</p><p style={{whiteSpace:"pre-wrap"}}>{j.caption}</p><p className="tr-muted">Linked script: {scripts.find(s=>s.id===j.skitId)?.title||"Not linked"}</p><div className="tr-actions"><a href={"https://drive.google.com/file/d/"+encodeURIComponent(j.driveFileId)+"/view"} target="_blank" rel="noreferrer">View video</a><a href={"https://drive.google.com/file/d/"+encodeURIComponent(j.manifestId)+"/view"} target="_blank" rel="noreferrer">Request record</a></div><div className="tr-actions">{["instagram","tiktok","youtube","facebook"].map(p=><span key={p} className="tr-muted">{p}: {String(j.platforms?.[p]?.status||"unknown").replaceAll("_"," ")}</span>)}</div></article>)}
     </>}
     {msg&&<p role="status">{msg}</p>}{err&&<p role="alert" className="tr-error">{err}</p>}
   </section></div>;
@@ -3187,7 +3191,7 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
             <button onClick={()=>changeMonth(1)} aria-label="Next month">›</button>
           </div>
         </header>
-        <div className="content-plan-legend" aria-label="Calendar legend"><span data-kind="fresh" data-status="needs-upload">Fresh · needs upload or scheduling</span><span data-kind="fresh" data-status="ready">Fresh · confirmed</span><span data-kind="regular">Regular repost</span><span data-kind="trial">Trial Reel</span><span>Plan only ≠ queued</span></div>
+        <div className="content-plan-legend" aria-label="Calendar legend"><span data-kind="fresh" data-status="needs-upload">Fresh · needs upload</span><span data-kind="fresh" data-status="incomplete">Fresh · awaiting confirmation</span><span data-kind="fresh" data-status="ready">Fresh · confirmed</span><span data-kind="regular">Regular repost</span><span data-kind="trial">Trial Reel</span><span>Plan only ≠ queued</span></div>
         <div className="tr-calendar">
           {["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(day=><strong key={day}>{day}</strong>)}
           {Array.from({length:padding},(_,index)=><div key={"pad"+index}/>)}
@@ -3203,7 +3207,7 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
               <span>{index+1}</span>
               {(byDay.get(day)||[]).map(({item,entry,time})=>item?<button key={item.id} title={time+" · Trial Reel · "+item.title+" · "+item.status} data-kind="trial" data-status={item.status} onClick={()=>setFocus(item.id)}>
                 <time>{time} · Trial · {item.status==="scheduled"?"Queued":item.status==="posted"?"Posted":"Planned"}</time><span>{item.title}</span>
-              </button>:<button key={entry.id} data-kind={entry.kind==="Fresh skit"?"fresh":entry.kind==="Regular repost"?"regular":"trial"} data-status={entry.kind==="Fresh skit"?(entry.ready?"ready":"needs-upload"):"planned"} title={entry.title+" · "+entry.status} onClick={()=>entry.kind==="Fresh skit"&&!entry.ready?setIntakeOpen(entry):setPlanDetail(entry)}>
+              </button>:<button key={entry.id} data-kind={entry.kind==="Fresh skit"?"fresh":entry.kind==="Regular repost"?"regular":"trial"} data-status={entry.kind==="Fresh skit"?(entry.ready?"ready":mainPlanState(entry.status)==="incomplete"?"incomplete":"needs-upload"):"planned"} title={entry.title+" · "+entry.status} onClick={()=>entry.kind!=="Trial Reel"?setIntakeOpen(entry):setPlanDetail(entry)}>
                 <time>{time?time+" · ":""}{entry.kind==="Fresh skit"?"Fresh":entry.kind==="Regular repost"?"Repost":"Trial"} · {contentPlanLabel(entry)}</time><span>{entry.title}</span>
               </button>)}
             </div>;
