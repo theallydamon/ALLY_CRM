@@ -37,23 +37,27 @@ function validate(input, file, today=localDate()){
   if(Date.parse(dueAt)<=Date.now())throw Error("Choose a future publishing slot.");
   return {title,caption:fullCaption,date,kind,originalUrl:kind==="regular"?originalUrl:"",skitId:String(input.skitId||""),dueAt};
 }
+let sessionAuthorization=null;
+function sessionToken(){return sessionAuthorization&&Date.now()<sessionAuthorization.expiresAt?sessionAuthorization.token:null;}
+function forgetAuthorization(){sessionAuthorization=null;}
 function authorize(clientId){
+  const remembered=sessionToken();if(remembered)return Promise.resolve(remembered);
   if(!root.google?.accounts?.oauth2)throw Error("Google authorization is not loaded. Refresh and try again.");
   return new Promise((resolve,reject)=>{
     const client=root.google.accounts.oauth2.initTokenClient({client_id:clientId,scope:SCOPE,include_granted_scopes:false,
-      login_hint:EMAIL,callback:r=>r?.access_token&&root.google.accounts.oauth2.hasGrantedAllScopes(r,SCOPE)?resolve(r.access_token):reject(Error("Drive upload access was not granted.")),
+      login_hint:EMAIL,callback:r=>{if(r?.access_token&&root.google.accounts.oauth2.hasGrantedAllScopes(r,SCOPE)){const seconds=Number(r.expires_in||0);sessionAuthorization={token:r.access_token,expiresAt:Date.now()+Math.max(0,seconds-60)*1000};resolve(r.access_token);}else reject(Error("Drive upload access was not granted."));},
       error_callback:()=>reject(Error("Google authorization was cancelled or blocked."))});
     client.requestAccessToken({prompt:""});
   });
 }
 async function api(token,url,options={}){
   const response=await fetch(url,{...options,headers:{Authorization:"Bearer "+token,...options.headers}});
-  if(!response.ok)throw Error("Google Drive request failed ("+response.status+"). Reconnect or check the intake before retrying.");
+  if(!response.ok){if(response.status===401)forgetAuthorization();throw Error("Google Drive request failed ("+response.status+"). Reconnect or check the intake before retrying.");}
   return response.json();
 }
 async function assertIdentity(token){
   const result=await api(token,DRIVE+"/about?fields=user(emailAddress)");
-  if(result.user?.emailAddress?.toLowerCase()!==EMAIL)throw Error("Connect the personal creator Google account, not the work account.");
+  if(result.user?.emailAddress?.toLowerCase()!==EMAIL){forgetAuthorization();throw Error("Connect the personal creator Google account, not the work account.");}
 }
 function secure(file){
   if(!file?.id||file.shared!==false||!file.owners?.some(o=>o.emailAddress?.toLowerCase()===EMAIL)||!Array.isArray(file.permissions)||file.permissions.length!==1||file.permissions[0].role!=="owner"||file.permissions[0].emailAddress?.toLowerCase()!==EMAIL)throw Error("Private ownership could not be verified. No publishing request will be created.");
@@ -101,5 +105,5 @@ async function save(token,input,file,onProgress=()=>{}){
   const manifest=await upload(token,PREFIX+job.id+".json","application/json",new Blob([JSON.stringify(job)],{type:"application/json"}));
   return {...job,manifestId:manifest.id};
 }
-root.AllyPublishingIntake={validate,authorize,assertIdentity,list,save,EMAIL};
+root.AllyPublishingIntake={validate,authorize,assertIdentity,list,save,sessionToken,forgetAuthorization,EMAIL};
 })(typeof window!=="undefined"?window:globalThis);
