@@ -2090,7 +2090,7 @@ function useSkitRegistry(crmUser, ally, enabled = true) {
     } catch (e) {
       previousRef.current = null;
       setState("error");
-      setError(`The skit registry did not save, ${e.message || "unknown Google Sheets error"}. Your CRM data is still safe in Firebase.`);
+      setError(`The skit registry did not save, ${e.message || "unknown Google Sheets error"}. Your ERP data is still safe in Firebase.`);
     }
   }, [ensureRegistry, writeCurrentTabs, state]);
 
@@ -2636,7 +2636,7 @@ function DayGrid({ cal, onSchedule, onMove, onResize, onUnschedule, onDeleteEven
    Module scope on purpose: it is a constant lookup, and signInGoogle plus the redirect-result
    handler both need it. Empty string means "benign, say nothing". */
 const AUTH_ERRORS = {
-  "auth/popup-blocked": "Your browser blocked the Google sign-in window. Allow popups for this CRM, then try again.",
+  "auth/popup-blocked": "Your browser blocked the Google sign-in window. Allow popups for this ERP, then try again.",
   "auth/popup-closed-by-user": "Sign-in window was closed before finishing. Tap to try again.",
   "auth/cancelled-popup-request": "",
   "auth/unauthorized-domain": "This address is not on the Firebase authorised domains list, so Google sign-in is refused here. Add this exact origin in Firebase Auth settings.",
@@ -3872,7 +3872,7 @@ function AllyCRM() {
         noteSyncFailure("live listener dropped", err);
         if (err && err.code === "permission-denied") {
           setCloudState("error");
-          setWorkspaceError(`${user.email || "This account"} does not have access to the shared CRM.`);
+          setWorkspaceError(`${user.email || "This account"} does not have access to the shared ERP.`);
           reconcileDone.current = true;
           return;
         }
@@ -3909,7 +3909,7 @@ function AllyCRM() {
         noteSyncFailure("workspace could not be opened", e);
         if (e && e.code === "permission-denied") {
           setCloudState("error");
-          setWorkspaceError(`${user.email || "This account"} does not have access to the shared CRM.`);
+          setWorkspaceError(`${user.email || "This account"} does not have access to the shared ERP.`);
           reconcileDone.current = true;
           return;
         }
@@ -3917,7 +3917,7 @@ function AllyCRM() {
            below, and unlocking it without ever having seen the server copy would let this device
            push its own state over whatever is actually in the cloud. Keep trying instead. */
         setCloudState("retry");
-        setWorkspaceError(attempt >= 2 ? "Cannot reach the shared CRM right now. Still trying — nothing is lost, this device keeps its own copy." : "");
+        setWorkspaceError(attempt >= 2 ? "Cannot reach the shared ERP right now. Still trying — nothing is lost, this device keeps its own copy." : "");
         retryLater(open);
         return;
       }
@@ -4013,7 +4013,7 @@ function AllyCRM() {
         syncAttempt.current = 0;
         syncFatal.current = true;
         setCloudState("error");
-        setWorkspaceError(`${user.email || "This account"} does not have permission to edit the shared CRM.`);
+        setWorkspaceError(`${user.email || "This account"} does not have permission to edit the shared ERP.`);
         return;
       }
       if (isTransientSyncError(e)) {
@@ -4592,7 +4592,7 @@ if (mChanged) setMama((prev) => ({ ...prev, tasks: adminTasks, creators }));
                 {saveState === "saving" ? "saving locally…" : saveState === "saved" ? "saved locally ✓" : saveState === "error" ? "local save error" : ""}
               </div>
             )}
-            <div className="flex items-center gap-1.5" title="Download or restore a manual backup of the shared CRM">
+            <div className="flex items-center gap-1.5" title="Download or restore a manual backup of the shared ERP">
               {importMsg && <span className="btn-label" style={{ fontSize: 10.5, color: importMsg === "Imported ✓" ? C.mint : C.rose, whiteSpace: "nowrap" }}>{importMsg}</span>}
               <button onClick={exportData} className="flex items-center gap-1" style={{ ...iconBtn, fontSize: 11, padding: "5px 8px", border: `1px solid ${LINE}`, borderRadius: 8 }} aria-label="Export data">
                 <Download size={12} /> <span className="btn-label">Export</span>
@@ -4904,7 +4904,7 @@ function CalendarChip({ cal, registry, crmEmail, showRegistry = true, cloudState
           <div onClick={() => setOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 40 }} />
           <div role="dialog" aria-label="Connections" style={{ position: "absolute", right: 0, top: "calc(100% + 7px)", zIndex: 41, width: 360, maxWidth: "calc(100vw - 32px)", maxHeight: "75vh", overflowY: "auto", ...card, borderRadius: 13, padding: 13, boxShadow: "0 18px 44px rgba(0,0,0,0.6)" }}>
             <div className="brand-row" style={{fontWeight:700,fontSize:13,marginBottom:12}}><span>Connections</span><button style={iconBtn} aria-label="Close connections" onClick={()=>setOpen(false)}>✕</button></div>
-            <div style={{fontSize:12.5,fontWeight:700}}>CRM database <span style={{fontSize:10.5,color:cloudState==='synced'?C.mint:MUT}}>{cloudState==='synced'?'· saved':cloudState==='saving'?'· saving':cloudState==='loading'?'· loading':'· needs attention'}</span></div>
+            <div style={{fontSize:12.5,fontWeight:700}}>ERP database <span style={{fontSize:10.5,color:cloudState==='synced'?C.mint:MUT}}>{cloudState==='synced'?'· saved':cloudState==='saving'?'· saving':cloudState==='loading'?'· loading':'· needs attention'}</span></div>
             {workspaceError&&<p role="alert" className="brand-error">{workspaceError}</p>}
             {brandEnabled&&<div style={{fontSize:10.5,color:MUT,marginTop:4,marginBottom:12}}>Background connector · {brandConnection.status&&!brandConnection.error?'reachable':brandConnection.loading?'checking':'check access'}</div>}
             <div style={{ fontWeight: 700, fontSize: 12.5, marginBottom: 2 }}>
@@ -4936,7 +4936,7 @@ function CalendarChip({ cal, registry, crmEmail, showRegistry = true, cloudState
 
             {mismatch && (
               <div role="alert" style={{ marginTop: 9, padding: "7px 9px", borderRadius: 8, background: `${C.amber}14`, border: `1px solid ${C.amber}55`, fontSize: 10.5, lineHeight: 1.45 }}>
-                Signed into the CRM as <strong>{crmEmail}</strong> but calendar access was granted on <strong>{account}</strong>. Blocks would land on the wrong calendar — disconnect and reconnect picking {crmEmail}.
+                Signed into the ERP as <strong>{crmEmail}</strong> but calendar access was granted on <strong>{account}</strong>. Blocks would land on the wrong calendar — disconnect and reconnect picking {crmEmail}.
               </div>
             )}
 
@@ -6648,7 +6648,7 @@ function FurnishingModule({ data, setData, q }) {
   const shortlisted = allItems.filter((item) => item.status === "Shortlisted").length;
   return (
     <section>
-      <SectionHead title="Apartment furnishing" sub="Your furniture list lives in the CRM now. Links, sources, and decisions save with your normal CRM data." />
+      <SectionHead title="Apartment furnishing" sub="Your furniture list lives in the ERP now. Links, sources, and decisions save with your normal ERP data." />
       <div className="rounded-2xl p-5 mb-6 flex items-center gap-5 flex-wrap" style={{ ...card, borderRadius: 18 }}>
         <Ring pct={allItems.length ? decided / allItems.length : 0} tint={C.accent} size={72} thick={8} label={`${decided}`} sub="DECIDED" />
         <div style={{ fontSize: 13, color: MUT }}>{decided} decided · {shortlisted} shortlisted · {Math.max(0, allItems.length - decided - shortlisted)} still open</div>
