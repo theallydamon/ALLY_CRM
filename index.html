@@ -33,7 +33,7 @@
 <script src="functions/brand-identity.js?v=20261031-practical"></script>
 <script src="functions/brand-content.js?v=20261031-grouped"></script>
 <link rel="stylesheet" href="brand-deals.css?v=20261031-practical" />
-<script src="content-insights.js?v=5"></script>
+<script src="content-insights.js?v=6"></script>
 <link rel="stylesheet" href="content-insights.css?v=6" />
 <!-- Google Identity Services. Provides google.accounts.oauth2 for the Calendar access token.
      Deliberately separate from Firebase Auth: Firebase signs you IN (identity), GIS grants the
@@ -2775,7 +2775,7 @@ function trialPerformanceRows(items, jobs, scripts, posts) {
 }
 
 function PerformanceDashboard({ rows, scripts, openScript, title = "Content performance", loading = false, platform="instagram" }) {
-  const [metric, setMetric] = useState(platform==="youtube"?"views":"shares"), [rate, setRate] = useState(false);
+  const [metric, setMetric] = useState(["youtube","all"].includes(platform)?"views":"shares"), [rate, setRate] = useState(false);
   const [topic, setTopic] = useState("");
   const [selected,setSelected]=useState([]);
   const [all, setAll] = useState(false);
@@ -2787,7 +2787,8 @@ function PerformanceDashboard({ rows, scripts, openScript, title = "Content perf
     }
     return [...unique.values()];
   }, [rows]);
-  const score = row => rate && metric!=="views" ? window.ContentInsights.rate(row[metric],row.views) : row[metric];
+  const A=window.ContentInsights, combined=platform==="all";
+  const score = row => rate && metric!=="views" ? (combined?A.summarizeUploads(row.uploads,metric).rate:A.rate(row[metric],row.views)) : row[metric];
   const groups = new Map();
   const add = (name, value) => {
     const group = groups.get(name) || {name, values:[], sum:0};
@@ -2814,7 +2815,10 @@ function PerformanceDashboard({ rows, scripts, openScript, title = "Content perf
   const selectedRows = data.filter(inTopic);
   const ranked = selectedRows.slice().sort((a,b)=>(Number.isFinite(score(b))?score(b):-1)-(Number.isFinite(score(a))?score(a):-1));
   const unit = PERFORMANCE_METRICS[metric]+(rate&&metric!=="views"?" / 1,000 views":"");
-  const displayedMetrics = platform==="facebook"?["views","shares","saved","comments","watchMinutes"]:["views","shares","likes","saved","comments","follows",...(["instagram","tiktok"].includes(platform)?["reach"]:[]),...(platform==="tiktok"?["watchMinutes"]:[])];
+  const displayedMetrics = combined?A.combinedMetrics:platform==="facebook"?["views","shares","saved","comments","watchMinutes"]:["views","shares","likes","saved","comments","follows",...(["instagram","tiktok"].includes(platform)?["reach"]:[]),...(platform==="tiktok"?["watchMinutes"]:[])];
+  const selectedUploads=combined?selectedRows.flatMap(row=>row.uploads):[];
+  const coverage=combined?A.summarizeUploads(selectedUploads,metric):null;
+  const linkedCount=combined?selectedRows.filter(row=>!row.unlinked).length:0;
   const medians = [...groups.keys()].map(name => {
     const values = data.filter(row=>(row.topic||"Unlinked reels")===name).map(score).filter(Number.isFinite).sort((a,b)=>a-b);
     const middle=Math.floor(values.length/2);
@@ -2825,7 +2829,7 @@ function PerformanceDashboard({ rows, scripts, openScript, title = "Content perf
   return <section className="perf" aria-label={title}>
     <header className="perf-head">
       <h2>{title}</h2>
-      <span style={{color:"var(--perf-muted)",fontSize:12}}>{selectedRows.length} {selectedRows.length===1?"upload":"uploads"}{selected.length?" · "+topic:" · All topics"}</span>
+      <span style={{color:"var(--perf-muted)",fontSize:12}}>{combined?linkedCount+" linked skits · "+(selectedRows.length-linkedCount)+" unlinked uploads · "+selectedUploads.length+" uploads":selectedRows.length+" "+(selectedRows.length===1?"upload":"uploads")}{selected.length?" · "+topic:" · All topics"}</span>
     </header>
     <>
       <div className="perf-metric-picker" aria-label="Performance metric">
@@ -2853,21 +2857,30 @@ function PerformanceDashboard({ rows, scripts, openScript, title = "Content perf
       </div>
       <div className="perf-secondary">
         <div className="perf-panel-title"><h3>Topic performance</h3><button aria-pressed={rate} disabled={metric==="views"} onClick={()=>setRate(!rate)}>Per 1,000 views</button></div>
-        <p>Median {unit.toLowerCase()} per reel</p>
+        <p>Median {unit.toLowerCase()} per {combined?"skit / unlinked upload":"reel"}</p>
         <div className="perf-bars">{medians.filter(row=>inTopicMedian(row)).slice(0,7).map(row=><button key={row.name}
           aria-pressed={topic===row.name} onClick={()=>chooseTopic(row.name)} style={{"--bar":row.value/(medians[0]?.value||1)*100+"%","--accent":colorFor(row.name)}}>
-          <span>{row.name}<small>{row.count} {row.count===1?"reel":"reels"}</small></span><b>{performanceNumber(row.value)}</b><i/>
+          <span>{row.name}<small>{row.count} {combined?(row.count===1?"item":"items"):(row.count===1?"reel":"reels")}</small></span><b>{performanceNumber(row.value)}</b><i/>
         </button>)}</div>
         {!medians.length&&<p>{loading?"Loading metrics…":"No measured reels yet"}</p>}
       </div>
     </div>
+    {combined&&<div className="perf-rank">
+      <div className="perf-panel-title"><h3>{PERFORMANCE_METRICS[metric]} by platform</h3><span className="tr-muted">{coverage.measured}/{coverage.uploads} uploads measured</span></div>
+      <div className="perf-bars">{Object.entries(A.platformNames).map(([key,label])=>{
+        const stat=A.summarizeUploads(selectedUploads.filter(row=>row.platform===key),metric);
+        return <div key={key} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,padding:"6px 0"}}><span>{label} <small className="tr-muted">{stat.measured}/{stat.uploads} measured</small></span><b>{performanceNumber(stat.total)}</b></div>;
+      })}</div>
+      {rate&&metric!=="views"&&<p className="tr-muted">Rates use only the {coverage.paired} uploads with both metrics and positive views.</p>}
+    </div>}
     <div className="perf-rank">
-      <div className="perf-panel-title"><h3>Top reels <span>{unit}</span></h3><div className="perf-segments">
-        {ranked.length>6&&<button aria-expanded={all} onClick={()=>setAll(!all)}>{all?"Show top six":"All "+ranked.length+" reels"}</button>}
+      <div className="perf-panel-title"><h3>{combined?"Top skits & unlinked uploads":"Top reels"} <span>{unit}</span></h3><div className="perf-segments">
+        {ranked.length>6&&<button aria-expanded={all} onClick={()=>setAll(!all)}>{all?"Show top six":"All "+ranked.length+(combined?" items":" reels")}</button>}
       </div></div>
       <div className="perf-rank-list">{ranked.slice(0,all?undefined:6).map((row,index)=><article key={row.id} style={{"--bar":(Number.isFinite(score(row))?score(row)/(score(ranked[0])||1)*100:0)+"%"}}>
         <span className="perf-place">{String(index+1).padStart(2,"0")}</span><div className="perf-reel-name">
           {perfReelLink(row.url)?<a href={row.url} target="_blank" rel="noopener noreferrer">{row.title}</a>:<strong>{row.title}</strong>}
+          {combined&&<><small>{row.unlinked?"Unlinked upload":row.uploads.length+" uploads"} · {A.summarizeUploads(row.uploads,metric).measured}/{row.uploads.length} measured{rate&&metric!=="views"?" · "+A.summarizeUploads(row.uploads,metric).paired+" with both metrics":""}</small><div style={{display:"flex",flexWrap:"wrap",gap:"4px 10px",marginTop:4}}>{row.uploads.map(upload=><small key={upload.platform+":"+upload.id}>{perfReelLink(upload.url)?<a href={upload.url} target="_blank" rel="noopener noreferrer">{A.platformNames[upload.platform]}</a>:A.platformNames[upload.platform]} {performanceNumber(upload[metric])}</small>)}</div></>}
           <small>{row.topic || "Unlinked reel"} · {row.published ? String(row.published).slice(0,10) : "Date unavailable"}{row.repostLabel ? " · "+row.repostLabel : ""}{row.titleEvidence ? " · "+row.titleEvidence : ""}{Number.isFinite(row.avgWatch)?" · Avg watch "+performanceNumber(row.avgWatch)+"s":""}</small></div>
         {scripts.has(row.skitId)&&<button onClick={()=>openScript(row.skitId)}>Script</button>}
         <b>{performanceNumber(score(row))}</b><i/>
@@ -2883,7 +2896,7 @@ function PerformanceDashboard({ rows, scripts, openScript, title = "Content perf
 function ContentInsightsModule({data, q = "", registry, navigateToTask}) {
   const A = window.ContentInsights;
   const [posts, setPosts] = useState([]);
-  const [crossPosts,setCrossPosts]=useState([]),[crossError,setCrossError]=useState(""),[platform,setPlatform]=useState("instagram");
+  const [crossPosts,setCrossPosts]=useState([]),[crossError,setCrossError]=useState(""),[platform,setPlatform]=useState("all");
   const [loading, setLoading] = useState(false);
   const [readError,setReadError]=useState("");
   const [mode,setMode]=useState("main"),[kind,setKind]=useState("all"),[from,setFrom]=useState(""),[to,setTo]=useState("");
@@ -2931,28 +2944,29 @@ function ContentInsightsModule({data, q = "", registry, navigateToTask}) {
   const query = q.trim().toLowerCase();
   const mainRows = posts.filter(post=>!trialIds.has(post.id)).map(post=>{
     const match = known.get(post.id);
-    const skitId = scripts.has(post.skitId)&&/^Matched(?: \(cover\))?$/i.test(post.match)?post.skitId:match?.skitId;
+    const skitId = post.skitId&&/^Matched(?: \(cover\))?$/i.test(post.match)?post.skitId:match?.skitId;
     const script = scripts.get(skitId);
     const stamp = Number.isFinite(A.asDay(post.published)) ? new Date(A.asDay(post.published)).toISOString().slice(0,10) : post.id;
     const verifiedCover = /^(Verified on-screen title|User-confirmed title|Title from full caption|Matched \(cover\)|Matched)$/i.test(post.match) ? cleanReelTitle(post.title) : "";
     const title = verifiedCover || cleanReelTitle(match?.title) || cleanReelTitle(script?.title) || "Untitled reel · "+stamp;
-    return {...post, skitId, title, repostLabel:post.isRepost?"Repost":"Not marked as repost", titleVerified:Boolean(script||match||verifiedCover), topic:script||match||verifiedCover?perfTopic(title,script):"Unlinked reels"};
+    return {...post, platform:"instagram", skitId, title, canonicalTitle:cleanReelTitle(script?.title), repostLabel:post.isRepost?"Repost":"Not marked as repost", titleVerified:Boolean(script||match||verifiedCover), topic:script||match||verifiedCover?perfTopic(cleanReelTitle(script?.title)||title,script):"Unlinked reels"};
   });
   const trialRows=trialPerformanceRows(items,jobs,scripts,posts);
   const selectedPlatform=mode==="trial"?"instagram":platform;
-  const crossRows=crossPosts.filter(row=>row.platform===selectedPlatform).map(row=>{const script=scripts.get(row.skitId);const title=cleanReelTitle(script?.title)||cleanReelTitle(row.title);return {...row,title:title||"Untitled upload · "+String(row.published||"").slice(0,10),topic:title?perfTopic(title,script):"Unlinked reels"};});
-  const platformRows=selectedPlatform==="instagram"?mainRows:crossRows;
-  const platformName=({instagram:"Instagram",tiktok:"TikTok",youtube:"YouTube",facebook:"Facebook"})[selectedPlatform];
-  const rows=(mode==="trial"?trialRows:platformRows.filter(row=>kind==="all"||(kind==="repost"?row.isRepost:!row.isRepost))).filter(row=>{const day=A.asDay(row.published);const date=Number.isFinite(day)?new Date(day).toISOString().slice(0,10):"";return (!query||[row.title,row.topic].some(value=>String(value||"").toLowerCase().includes(query)))&&(!from||(date&&date>=from))&&(!to||(date&&date<=to));});
+  const crossRows=crossPosts.filter(row=>selectedPlatform==="all"||row.platform===selectedPlatform).map(row=>{const script=scripts.get(row.skitId);const title=cleanReelTitle(script?.title)||cleanReelTitle(row.title);return {...row,canonicalTitle:cleanReelTitle(script?.title),title:title||"Untitled upload · "+String(row.published||"").slice(0,10),topic:title?perfTopic(title,script):"Unlinked reels"};});
+  const platformRows=selectedPlatform==="all"?[...mainRows,...crossRows]:selectedPlatform==="instagram"?mainRows:crossRows;
+  const platformName=({all:"All platforms",...A.platformNames})[selectedPlatform];
+  const rows=(mode==="trial"?trialRows:platformRows.filter(row=>kind==="all"||(kind==="repost"?row.isRepost:!row.isRepost))).filter(row=>{const day=A.asDay(row.published);const date=Number.isFinite(day)?new Date(day).toISOString().slice(0,10):"";return (selectedPlatform==="all"||!query||[row.title,row.topic].some(value=>String(value||"").toLowerCase().includes(query)))&&(!from||(date&&date>=from))&&(!to||(date&&date<=to));});
   return <section className="ci perf-page" aria-label="Content Insights">
     {frame}
     <div className="perf perf-segments" aria-label="Content type" style={{marginBottom:12}}><button aria-pressed={mode==="main"} onClick={()=>{setMode("main");setKind("all");}}>Main content</button><button aria-pressed={mode==="trial"} onClick={()=>setMode("trial")}>Trial Reels</button></div>
-    <div className="tr-toolbar" style={{marginBottom:12}}>{mode==="main"?<label>Platform <select value={platform} onChange={e=>{setPlatform(e.target.value);setKind("all");}}><option value="instagram">Instagram</option><option value="tiktok">TikTok</option><option value="youtube">YouTube</option><option value="facebook">Facebook</option></select></label>:<span className="tr-muted">Platform: Instagram</span>}{mode==="main"&&<label>Upload type <select value={kind} onChange={e=>setKind(e.target.value)}><option value="all">All main uploads</option><option value="repost">Confirmed reposts</option><option value="unmarked">Not marked as repost</option></select></label>}<label>From <input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label><label>To <input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label>{(from||to)&&<button onClick={()=>{setFrom("");setTo("");}}>Clear dates</button>}</div>
-    {(selectedPlatform==="instagram"?readError:crossError)&&mode==="main"&&<p role="alert" className="tr-error">{selectedPlatform==="instagram"?readError:crossError}</p>}
+    <div className="tr-toolbar" style={{marginBottom:12}}>{mode==="main"?<label>Platform <select value={platform} onChange={e=>{setPlatform(e.target.value);setKind("all");}}><option value="all">All platforms</option><option value="instagram">Instagram</option><option value="tiktok">TikTok</option><option value="youtube">YouTube</option><option value="facebook">Facebook</option></select></label>:<span className="tr-muted">Platform: Instagram</span>}{mode==="main"&&<label>Upload type <select value={kind} onChange={e=>setKind(e.target.value)}><option value="all">All main uploads</option><option value="repost">Confirmed reposts</option><option value="unmarked">Not marked as repost</option></select></label>}<label>From <input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label><label>To <input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label>{(from||to)&&<button onClick={()=>{setFrom("");setTo("");}}>Clear dates</button>}</div>
+    {mode==="main"&&(selectedPlatform==="all"?[readError,crossError]:[selectedPlatform==="instagram"?readError:crossError]).filter(Boolean).map(error=><p key={error} role="alert" className="tr-error">{error}</p>)}
+    {mode==="main"&&selectedPlatform==="all"&&<p className="tr-muted">Available main uploads only. Skits are grouped by linked ID; unlinked uploads remain separate. Views count plays, not unique people, and platform definitions differ. Missing metrics are excluded. Facebook includes matched skits from a historical snapshot; other platform coverage and classification vary.</p>}
     {mode==="main"&&selectedPlatform==="facebook"&&<p className="tr-muted">Historical Facebook CSV snapshot · {crossRows.map(row=>String(row.captured||"")).sort().at(-1)?.slice(0,10)||"date unavailable"}. Matched skits only; not live analytics.</p>}
     {mode==="main"&&["tiktok","youtube"].includes(selectedPlatform)&&<p className="tr-muted">Buffer records available so far; titles and skit classification still under reconciliation. Metrics are platform-specific and may lag.</p>}
     {!registry.active&&mode==="main"&&<p className="tr-muted">Connect the Skit Registry to load content metrics.</p>}
-    <PerformanceDashboard key={mode+"-"+kind+"-"+selectedPlatform} platform={selectedPlatform} title={mode==="trial"?"Trial Reel performance":platformName+" performance"} rows={rows} scripts={scripts} loading={loading&&mode==="main"}
+    <PerformanceDashboard key={mode+"-"+kind+"-"+selectedPlatform} platform={selectedPlatform} title={mode==="trial"?"Trial Reel performance":platformName+" performance"} rows={selectedPlatform==="all"?A.groupPlatformSkits(rows).filter(row=>!query||[row.title,row.topic,...row.uploads.map(upload=>upload.title)].some(value=>String(value||"").toLowerCase().includes(query))):rows} scripts={scripts} loading={loading&&mode==="main"}
       openScript={id=>navigateToTask({id,navTab:"content",navSub:"content",navOpenId:id})}/>
   </section>;
 }

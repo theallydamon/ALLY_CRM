@@ -19,3 +19,24 @@ test('existing TikTok and YouTube validation remains strict',()=>{
  const y=[...base];y[0]='youtube';y[1]='abcDef12345';y[3]='https://www.youtube.com/shorts/abcDef12345';
  assert.equal(A.readCrossPlatformPosts([header,t,y]).length,2);t[1]='333';y[1]='defAbc54321';assert.equal(A.readCrossPlatformPosts([header,t,y]).length,0);
 });
+test('combined skits use IDs, keep repost uploads, deduplicate snapshots and never merge unlinked titles',()=>{
+ const a={platform:'instagram',id:'one',skitId:'s1', title:'Same',views:100,shares:5,captured:'2026-12-10'};
+ const b={platform:'facebook',id:'two',skitId:'s1',title:'Other caption',views:200,shares:null};
+ const c={...a,id:'three',views:50,shares:0,isRepost:true};
+ const d={...a,id:'four',skitId:'',views:20}, e={...d,platform:'youtube'};
+ const groups=A.groupPlatformSkits([a,b,c,d,e,{...a,views:120,captured:'2026-12-20'}]);
+ assert.equal(groups.length,3);
+ const linked=groups.find(row=>row.skitId==='s1');
+ assert.equal(linked.uploads.length,3);assert.equal(linked.views,370);assert.equal(linked.shares,5);
+ assert.equal(groups.filter(row=>row.unlinked).length,2);
+ const stat=A.summarizeUploads(linked.uploads,'shares');
+ assert.equal(stat.measured,2);assert.equal(stat.uploads,3);assert.equal(stat.paired,2);
+ assert.equal(stat.rate,5*1000/170);
+});
+test('only paired measured values contribute to rates; zero is measured and missing stays null',()=>{
+ const rows=[{views:100,shares:null},{views:100,shares:0},{views:null,shares:7},{views:0,shares:2}];
+ const stat=A.summarizeUploads(rows,'shares');
+ assert.deepEqual(stat,{total:9,measured:3,uploads:4,rate:0,paired:1});
+ assert.equal(A.summarizeUploads([{shares:null}],'shares').total,null);
+ assert.equal(A.summarizeUploads([{shares:0,views:0}],'shares').rate,null);
+});

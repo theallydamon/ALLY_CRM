@@ -85,6 +85,42 @@
     }).filter(Boolean);
   }
 
+  const combinedMetrics = ["views", "shares", "comments"];
+  const platformNames = {instagram:"Instagram", tiktok:"TikTok", facebook:"Facebook", youtube:"YouTube"};
+  function dedupeUploads(rows) {
+    const unique = new Map();
+    for (const row of rows) {
+      if (!platformNames[row.platform] || !row.id) continue;
+      const key = row.platform + ":" + row.id;
+      if (!unique.has(key) || (Date.parse(row.captured)||0) >= (Date.parse(unique.get(key).captured)||0)) unique.set(key, row);
+    }
+    return [...unique.values()];
+  }
+  function summarizeUploads(rows, key) {
+    const measured = rows.filter(row=>metric(row[key]) !== null);
+    const paired = measured.filter(row=>metric(row.views) !== null && row.views > 0);
+    const sum = items=>items.reduce((n,row)=>n+row[key],0);
+    const pairedViews = paired.reduce((n,row)=>n+row.views,0);
+    return {total:measured.length?sum(measured):null, measured:measured.length, uploads:rows.length,
+      rate:pairedViews?sum(paired)*1000/pairedViews:null, paired:paired.length};
+  }
+  function groupPlatformSkits(rows) {
+    const groups = new Map();
+    for (const row of dedupeUploads(rows)) {
+      const key = row.skitId ? "skit:"+row.skitId : "upload:"+row.platform+":"+row.id;
+      if (!groups.has(key)) groups.set(key,[]);
+      groups.get(key).push(row);
+    }
+    return [...groups].map(([id,uploads])=>{
+      const lead = uploads.find(row=>row.canonicalTitle)||uploads.find(row=>row.titleVerified)||uploads[0];
+      const dates = uploads.map(row=>row.published).filter(value=>Number.isFinite(asDay(value))).sort((a,b)=>asDay(a)-asDay(b));
+      const combined = {id,skitId:lead.skitId,title:lead.canonicalTitle||lead.title,topic:lead.topic,
+        published:dates[0],uploads,unlinked:!lead.skitId};
+      for (const key of combinedMetrics) combined[key]=summarizeUploads(uploads,key).total;
+      return combined;
+    });
+  }
+
   function readSignals(values) {
     return rowsByHeader(values, ["Skit ID", "Post ID", "Script beat", "Audience signal", "Writing takeaway"])
       .filter(row => row["Skit ID"] && row["Writing takeaway"]);
@@ -145,7 +181,7 @@
     });
   }
 
-  const api = { age, asDay, rate, shortcode, topicFor, readMetrics, crossPlatformReelLink, readCrossPlatformPosts, readSignals, trialCodes, trialComparisons, groupedRates };
+  const api = { age, asDay, rate, shortcode, topicFor, readMetrics, crossPlatformReelLink, readCrossPlatformPosts, combinedMetrics, platformNames, dedupeUploads, summarizeUploads, groupPlatformSkits, readSignals, trialCodes, trialComparisons, groupedRates };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.ContentInsights = api;
 })(typeof window === "object" ? window : globalThis);
