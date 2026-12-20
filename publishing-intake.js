@@ -105,5 +105,55 @@ async function save(token,input,file,onProgress=()=>{}){
   const manifest=await upload(token,PREFIX+job.id+".json","application/json",new Blob([JSON.stringify(job)],{type:"application/json"}));
   return {...job,manifestId:manifest.id};
 }
-root.AllyPublishingIntake={validate,authorize,assertIdentity,list,save,sessionToken,forgetAuthorization,EMAIL};
+/* Owner-only change requests are separate from live manifests and never directly publish. */
+const CHANGE_PREFIX="Ally Publishing Change ";
+function nextProcessingTime(now=Date.now()){
+  const local=new Date(now+2*3600000), first=Date.UTC(local.getUTCFullYear(),local.getUTCMonth(),local.getUTCDate());
+  for(let i=0;i<8;i++){const day=new Date(first+i*86400000);if(![0,1,4].includes(day.getUTCDay()))continue;const run=+day+8*3600000;if(run>now+15*60000)return run;}
+  throw Error("No processing window available.");
+}
+function jobBase(job){
+  return {id:job.id,date:job.date,dueAt:job.dueAt,title:job.title,caption:job.caption,skitId:job.skitId,sha256:job.sha256,
+    platformIds:Object.fromEntries(platforms.map(p=>[p,job.platforms?.[p]?.postId||null]))};
+}
+function makeChange(job,action,input={},allJobs=[],now=Date.now()){
+  if(job.schema!==1||job.kind!=="fresh"||job.status!=="scheduled"||job.schedulingHold||!job.manifestId||!platforms.every(p=>job.platforms?.[p]?.status==="scheduled"&&job.platforms?.[p]?.postId&&Date.parse(job.platforms[p].dueAt)===Date.parse(job.dueAt)))throw Error("Only a fully confirmed, future fresh skit can be changed here.");
+  const run=nextProcessingTime(now), cutoff=run+4*3600000;
+  if(!Number.isFinite(Date.parse(job.dueAt))||Date.parse(job.dueAt)<cutoff)throw Error("Too close to publication for a queued change. Contact Ally's publishing assistant or update the platforms directly.");
+  if(!["caption","reschedule","cancel"].includes(action))throw Error("Unsupported publishing change.");
+  const desired={};
+  if(action==="caption"){
+    let body=String(input.caption||"").trim();
+    const title=String(job.title||"").trim(),suffix="\n-\n-\n-\n-\n-\n-\n"+title;
+    if(body.endsWith(suffix))body=body.slice(0,-suffix.length).trim();
+    if(!body||body.length>1800)throw Error("Enter a caption (1,800 characters max).");
+    desired.caption=body+suffix;
+    if(desired.caption===job.caption)throw Error("The caption has not changed.");
+  }
+  if(action==="reschedule"){
+    const date=String(input.date||""),d=new Date(date+"T12:00:00Z");
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(+d)||d.toISOString().slice(0,10)!==date||![1,4].includes(d.getUTCDay())||date===job.date)throw Error("Choose a different Monday or Thursday fresh slot.");
+    if(allJobs.some(j=>j.id!==job.id&&j.date===date&&j.status!=="cancelled"))throw Error("That slot already has another publishing request.");
+    desired.date=date;desired.dueAt=new Date(date+"T18:00:00+02:00").toISOString();
+    if(Date.parse(desired.dueAt)<cutoff)throw Error("The new slot is too close to processing.");
+  }
+  return {schema:1,jobId:job.id,manifestId:job.manifestId,action,base:jobBase(job),desired,requestedAt:new Date(now).toISOString(),earliestProcessingAt:new Date(run).toISOString(),status:"requested"};
+}
+async function listChanges(token){
+  await assertIdentity(token);
+  const files=await find(token,"name contains "+literal(CHANGE_PREFIX));
+  return Promise.all(files.filter(f=>f.name?.startsWith(CHANGE_PREFIX)&&f.mimeType==="application/json").map(async f=>{secure(f);return {...await api(token,DRIVE+"/files/"+encodeURIComponent(f.id)+"?alt=media"),changeFileId:f.id};}));
+}
+async function requestChange(token,job,action,input){
+  if(input?.confirmed!==true)throw Error("Confirm the exact change before submitting.");
+  await assertIdentity(token);
+  const jobs=await list(token),current=jobs.find(j=>j.manifestId===job.manifestId);
+  if(!current||JSON.stringify(jobBase(current))!==JSON.stringify(jobBase(job)))throw Error("The post has changed since your last refresh. Refresh and try again.");
+  const active=await listChanges(token);
+  if(active.some(r=>r.jobId===job.id&&!["applied","rejected"].includes(r.status)))throw Error("There is already an unresolved change request for this post.");
+  const change={...makeChange(current,action,input,jobs),id:crypto.randomUUID(),ownerConfirmed:true};
+  const file=await upload(token,CHANGE_PREFIX+change.jobId+" "+change.id+".json","application/json",new Blob([JSON.stringify(change)],{type:"application/json"}));
+  return {...change,changeFileId:file.id};
+}
+root.AllyPublishingIntake={validate,authorize,assertIdentity,list,save,sessionToken,forgetAuthorization,EMAIL,makeChange,nextProcessingTime,listChanges,requestChange};
 })(typeof window!=="undefined"?window:globalThis);
