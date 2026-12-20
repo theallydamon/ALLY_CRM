@@ -37,18 +37,37 @@ function validate(input, file, today=localDate()){
   if(Date.parse(dueAt)<=Date.now())throw Error("Choose a future publishing slot.");
   return {title,caption:fullCaption,date,kind,originalUrl:kind==="regular"?originalUrl:"",skitId:String(input.skitId||""),dueAt};
 }
-let sessionAuthorization=null;
+let sessionAuthorization=null, pendingAuthorization=null;
 function sessionToken(){return sessionAuthorization&&Date.now()<sessionAuthorization.expiresAt?sessionAuthorization.token:null;}
-function forgetAuthorization(){sessionAuthorization=null;}
+function forgetAuthorization(){
+  sessionAuthorization=null;
+  if(pendingAuthorization)pendingAuthorization.finish(Error("Google authorization was cleared. Reconnect and try again."));
+}
 function authorize(clientId){
   const remembered=sessionToken();if(remembered)return Promise.resolve(remembered);
-  if(!root.google?.accounts?.oauth2)throw Error("Google authorization is not loaded. Refresh and try again.");
-  return new Promise((resolve,reject)=>{
-    const client=root.google.accounts.oauth2.initTokenClient({client_id:clientId,scope:SCOPE,include_granted_scopes:false,
-      login_hint:EMAIL,callback:r=>{if(r?.access_token&&root.google.accounts.oauth2.hasGrantedAllScopes(r,SCOPE)){const seconds=Number(r.expires_in||0);sessionAuthorization={token:r.access_token,expiresAt:Date.now()+Math.max(0,seconds-60)*1000};resolve(r.access_token);}else reject(Error("Drive upload access was not granted."));},
-      error_callback:()=>reject(Error("Google authorization was cancelled or blocked."))});
+  if(pendingAuthorization)return pendingAuthorization.promise;
+  if(!root.google?.accounts?.oauth2)return Promise.reject(Error("Google authorization is not loaded. Refresh and try again."));
+  let resolve,reject;
+  const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});
+  const attempt={promise,timer:null,finish(error,response){
+    if(pendingAuthorization!==attempt)return;
+    clearTimeout(attempt.timer);pendingAuthorization=null;
+    if(error){reject(error);return;}
+    const seconds=Number(response.expires_in||0);
+    if(!Number.isFinite(seconds)||seconds<=60){reject(Error("Google returned an expired or invalid authorization. Reconnect and try again."));return;}
+    sessionAuthorization={token:response.access_token,expiresAt:Date.now()+(seconds-60)*1000};
+    resolve(response.access_token);
+  }};
+  pendingAuthorization=attempt;
+  attempt.timer=setTimeout(()=>attempt.finish(Error("Google authorization timed out. Close the sign-in window and try again.")),120000);
+  try{
+    const oauth=root.google.accounts.oauth2;
+    const client=oauth.initTokenClient({client_id:clientId,scope:SCOPE,include_granted_scopes:false,login_hint:EMAIL,
+      callback:r=>{try{if(r?.access_token&&oauth.hasGrantedAllScopes(r,SCOPE))attempt.finish(null,r);else attempt.finish(Error("Drive upload access was not granted."));}catch(e){attempt.finish(Error("Could not verify Google authorization. Reconnect and try again."));}},
+      error_callback:()=>attempt.finish(Error("Google authorization was cancelled or blocked."))});
     client.requestAccessToken({prompt:""});
-  });
+  }catch(e){attempt.finish(Error("Google authorization could not start. Refresh and try again."));}
+  return promise;
 }
 async function api(token,url,options={}){
   const response=await fetch(url,{...options,headers:{Authorization:"Bearer "+token,...options.headers}});
