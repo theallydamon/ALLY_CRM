@@ -153,7 +153,23 @@ html,body,#root{height:100%;margin:0;background:#0B0B0D;font-family:-apple-syste
 .creator-calendar .tr-day button[data-status="posted"] { background:#5ce2c530; border-color:#5ce2c5; }
 .creator-calendar .tr-day button[data-status="planned"] { background:#f7cc7528; border-color:#f7cc75; }
 .creator-calendar .tr-day button time { display:block; margin-bottom:2px; color:#e5d8ff; font:.68rem var(--perf-code); }
-.content-plan-legend{display:flex;flex-wrap:wrap;gap:8px 14px;margin:0 0 14px;font-size:.76rem;color:#e5d8ff}.content-plan-legend span[data-status]{border-left:3px solid;padding-left:7px}.content-plan-legend span[data-status="needs-upload"]{border-color:#f87171}.content-plan-legend span[data-status="incomplete"]{border-color:#fbbf24}.content-plan-legend span[data-status="ready"]{border-color:#54d9b3}.creator-calendar .tr-day button[data-status="needs-upload"]{border-color:#f87171;background:#f8717126}.creator-calendar .tr-day button[data-status="incomplete"]{border-color:#fbbf24;background:#fbbf2426}.creator-calendar .tr-day button[data-status="ready"]{border-color:#54d9b3;background:#54d9b326}.creator-calendar .tr-day button time strong{font-weight:850;color:#fff;letter-spacing:.025em} .creator-calendar .tr-day button span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; overflow-wrap:anywhere; }
+.content-plan-legend{display:flex;flex-wrap:wrap;gap:7px 14px;margin:0 0 14px;font-size:.76rem;color:#e5d8ff}
+.content-plan-legend span{display:inline-flex;align-items:center;gap:5px}
+.content-plan-legend span[data-kind]::before{content:"";width:12px;height:12px;border-radius:3px;background:var(--type-color);border:1px solid var(--type-edge)}
+.content-plan-legend span[data-status]::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--status-color)}
+.creator-calendar [data-kind="fresh"]{--type-color:#444957;--type-edge:#858d9d}
+.creator-calendar [data-kind="regular"]{--type-color:#69521c;--type-edge:#dfbb51}
+.creator-calendar [data-kind="trial"]{--type-color:#234d76;--type-edge:#76b9f6}
+.creator-calendar [data-status="needs-upload"],.creator-calendar [data-status="missed"]{--status-color:#ff7373}
+.creator-calendar [data-status="incomplete"]{--status-color:#ffad52}
+.creator-calendar [data-status="ready"],.creator-calendar [data-status="posted"]{--status-color:#63e5a6}
+.creator-calendar .tr-day button[data-kind]{position:relative;background:var(--type-color);border-color:var(--type-edge);padding-right:17px;color:#fff}
+.creator-calendar .tr-day button[data-status="posted"]{background:#245b44;border-color:#63e5a6}
+.creator-calendar .tr-day button[data-status="missed"]{background:#702e39;border-color:#ff7373}
+.creator-calendar .tr-day button[data-status]::after{content:"";position:absolute;right:5px;top:5px;width:8px;height:8px;border-radius:50%;background:var(--status-color);box-shadow:0 0 0 1px #161321}
+.creator-calendar .tr-day button time strong{font-weight:850;color:#fff;letter-spacing:.025em}
+.creator-calendar .tr-day button span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
+@media(max-width:600px){.creator-calendar .tr-day button[data-kind]{padding-right:12px}.creator-calendar .tr-day button[data-status]::after{width:6px;height:6px;right:3px;top:3px}}
 @media(max-width:1020px) { .perf-overview { grid-template-columns:minmax(0,1fr); } .perf-pie { max-width:330px; } }
 @media(max-width:600px) {
   .perf-page,.tr-root.creator-trials { padding-inline:11px; }
@@ -2956,34 +2972,29 @@ function publicationOverdue(date,time,now=Date.now()) {
   return Number.isFinite(scheduled)&&now>=scheduled+15*60*1000;
 }
 function trialCalendarState(item,now=Date.now()) {
-  if(item.status==="posted")return {colour:"ready",label:"Posted"};
+  if(item.status==="posted")return {colour:"posted",label:"Posted"};
+  const server=String(item.serverState||"");
+  if(["missed","failed"].includes(server))return {colour:"missed",label:server==="failed"?"Failed":"Missed"};
+  if(server==="uncertain"||["creating","uploading","processing","checking","publishing","verifying","awaiting_confirmation"].includes(server))return {colour:"incomplete",label:"Awaiting confirmation"};
   const scheduled=Date.parse(item.plannedAt||"");
-  if(item.status==="scheduled")return Number.isFinite(scheduled)&&now>=scheduled+15*60*1000?{colour:"incomplete",label:"Past due · verify"}:{colour:"ready",label:"Queued"};
-  return {colour:"needs-upload",label:"Planned"};
+  const overdue=Number.isFinite(scheduled)&&now>=scheduled+15*60*1000;
+  if(item.status==="scheduled")return overdue?{colour:"incomplete",label:"Past due · verify"}:{colour:"ready",label:"Queued"};
+  return overdue?{colour:"missed",label:"Missed deadline"}:{colour:"needs-upload",label:"Planned"};
 }
-function calendarPlanColour(entry,now=Date.now()) {
-  if(entry.planUnverified)return "incomplete";
-  if(entry.kind==="Trial Reel"){
-    if(/^Published – verified$/i.test(entry.status))return "ready";
-    if(/^Queued – verified$/i.test(entry.status))return publicationOverdue(entry.date,entry.time,now)?"incomplete":"ready";
-    return /uploaded|partial|incomplete|pending|awaiting/i.test(entry.status)?"incomplete":"needs-upload";
-  }
-  const state=mainPlanState(entry.status);
-  return state==="published"?"ready":state==="queued"?(publicationOverdue(entry.date,entry.time,now)?"incomplete":"ready"):state==="incomplete"?"incomplete":"needs-upload";
+function calendarPlanState(entry,now=Date.now()){
+  if(entry.planUnverified)return {colour:"incomplete",label:"Schedule unverified"};
+  const trial=entry.kind==="Trial Reel",status=String(entry.status||"");
+  const state=trial?(/^Published – verified$/i.test(status)?"published":/^Queued – verified$/i.test(status)?"queued":/uploaded|partial|incomplete|pending|awaiting/i.test(status)?"incomplete":"planned"):mainPlanState(status);
+  if(state==="published")return {colour:"posted",label:trial?"Posted":"Posted · 4/4"};
+  if(/^(?:publication\s+)?(?:missed|failed)\b/i.test(status))return {colour:"missed",label:/failed/i.test(status)?"Failed":"Missed"};
+  const overdue=publicationOverdue(entry.date,entry.time,now);
+  if(state==="queued")return overdue?{colour:"incomplete",label:"Past due · verify"}:{colour:"ready",label:trial?"Queued":"Queued · 4/4"};
+  if(state==="incomplete")return {colour:"incomplete",label:/3\/4/.test(status)?"Awaiting · 3/4":"Awaiting confirmation"};
+  if(overdue)return {colour:"missed",label:"Missed deadline"};
+  return {colour:"needs-upload",label:entry.kind==="Fresh skit"?"Deadline":"Plan only"};
 }
-function contentPlanLabel(entry,now=Date.now()) {
-  if(entry.planUnverified)return "Schedule unverified";
-  if(entry.kind==="Trial Reel"){
-    if(/^Queued – verified$/i.test(entry.status))return publicationOverdue(entry.date,entry.time,now)?"Past due · verify":"Queued";
-    if(/^Published – verified$/i.test(entry.status))return "Posted";
-    return "Plan only";
-  }
-  const state=mainPlanState(entry.status);
-  if(state==="published")return "Posted · 4/4";
-  if(state==="queued")return publicationOverdue(entry.date,entry.time,now)?"Past due · verify":"Queued · 4/4";
-  if(state==="incomplete")return /3\/4/.test(entry.status)?"Awaiting · 3/4":"Awaiting confirmation";
-  return entry.kind==="Fresh skit"?"Deadline":"Plan only";
-}
+function calendarPlanColour(entry,now=Date.now()){return calendarPlanState(entry,now).colour}
+function contentPlanLabel(entry,now=Date.now()){return calendarPlanState(entry,now).label}
 function parseContentPlan(values) {
   const rows = Array.isArray(values) ? values.slice(1) : [];
   const seen = new Set();
@@ -3003,7 +3014,7 @@ function mergeContentPlan(plan, scripts, trialItems, jobs, month, query) {
   const search = String(query||"").toLowerCase();
   const matches = title=>!search||String(title||"").toLowerCase().includes(search);
   const short = url=>String(url||"").match(/instagram\.com\/reel\/([A-Za-z0-9_-]+)/)?.[1]||"";
-  const liveTrials = new Set([...trialItems.filter(i=>["scheduled","planned","posted"].includes(i.status)),...jobs.filter(i=>["scheduled","posted","publishing","awaiting_confirmation"].includes(i.status))].map(i=>short(i.originalUrl)).filter(Boolean));
+  const liveTrials = new Set([...trialItems.filter(i=>["scheduled","planned","posted"].includes(i.status)||(["missed","failed","uncertain"].includes(i.serverState)&&i.plannedAt)),...jobs.filter(i=>["scheduled","posted","publishing","awaiting_confirmation"].includes(i.status))].map(i=>short(i.originalUrl)).filter(Boolean));
   const freshDates = new Set();
   const fresh = scripts.flatMap(item=>{
     const date = String(item.scheduledFor||"").slice(0,10);
@@ -3182,7 +3193,7 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
   const today = T.localTime(new Date().toISOString()).slice(0,10);
   const byDay = new Map();
   for (const item of items) {
-    if (!["scheduled","planned","posted"].includes(item.status)) continue;
+    if (!["scheduled","planned","posted"].includes(item.status)&&!(["missed","failed","uncertain"].includes(item.serverState)&&item.plannedAt)) continue;
     if (q && !item.title.toLowerCase().includes(q.toLowerCase())) continue;
     const when = item.status==="posted" ? item.postedAt : item.plannedAt;
     const local = T.localTime(when);
@@ -3230,7 +3241,7 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
             <button onClick={()=>changeMonth(1)} aria-label="Next month">›</button>
           </div>
         </header>
-        <div className="content-plan-legend" aria-label="Calendar legend"><span data-status="needs-upload">Not scheduled</span><span data-status="incomplete">Awaiting confirmation</span><span data-status="ready">Confirmed</span><span>🎬 Fresh · ⭐ Repost · 🧪 Trial</span></div>
+        <div className="content-plan-legend" aria-label="Calendar legend"><span data-kind="fresh">Fresh</span><span data-kind="regular">Repost</span><span data-kind="trial">Trial</span><span data-status="ready">Scheduled</span><span data-status="incomplete">Awaiting confirmation</span><span data-status="needs-upload">Not scheduled</span><span data-status="posted">Posted (green card)</span><span data-status="missed">Missed (red card)</span></div>
         <div className="tr-calendar">
           {["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(day=><strong key={day}>{day}</strong>)}
           {Array.from({length:padding},(_,index)=><div key={"pad"+index}/>)}
