@@ -67,6 +67,24 @@
     }));
   }
 
+  function crossPlatformReelLink(url) {
+    return /^https:\/\/www\.tiktok\.com\/@theallydamon\/video\/\d+$/.test(url||"") ||
+      /^https:\/\/www\.youtube\.com\/shorts\/[\w-]{11}$/.test(url||"") ||
+      /^https:\/\/www\.facebook\.com\/reel\/\d+\/?$/.test(url||"") ? url : undefined;
+  }
+
+  function readCrossPlatformPosts(values) {
+    const required=["Platform","Platform post ID","Post URL","Published","Captured","Skit title","Skit ID","Title evidence","Repost","Content type","Views","Likes","Comments","Shares","Saves","Follows","Reach","Watch time (min)","Average watch time (sec)"];
+    return rowsByHeader(values,required).filter(row=>["tiktok","youtube","facebook"].includes(row.Platform)&&row["Platform post ID"]&&crossPlatformReelLink(row["Post URL"])&&row["Content type"]!=="Non-skit").map(row=>{
+      const p=row.Platform,id=String(row["Platform post ID"]),url=row["Post URL"];
+      if (p==="tiktok"&&(!/^\d+$/.test(id)||url!=="https://www.tiktok.com/@theallydamon/video/"+id)) return null;
+      if (p==="youtube"&&(!/^[\w-]{11}$/.test(id)||url!=="https://www.youtube.com/shorts/"+id)) return null;
+      // Facebook CSV post IDs and reel permalink IDs are different identifiers. Only import reconciled skits into comedy analytics.
+      if (p==="facebook"&&(!/^\d+$/.test(id)||!/^https:\/\/www\.facebook\.com\/reel\/\d+\/?$/.test(url)||row["Content type"]!=="Skit"||!row["Skit ID"])) return null;
+      return {platform:p,id:p+":"+id,url,published:row.Published,captured:row.Captured,title:row["Skit title"]||"",skitId:row["Skit ID"]||"",titleEvidence:row["Title evidence"]||"Unverified",isRepost:row.Repost==="Yes",repostLabel:row.Repost==="Yes"?"Repost":"Not marked as repost",views:metric(row.Views),likes:metric(row.Likes),comments:metric(row.Comments),shares:metric(row.Shares),saved:metric(row.Saves),follows:metric(row.Follows),reach:metric(row.Reach),watchMinutes:metric(row["Watch time (min)"]),avgWatch:metric(row["Average watch time (sec)"])};
+    }).filter(Boolean);
+  }
+
   function readSignals(values) {
     return rowsByHeader(values, ["Skit ID", "Post ID", "Script beat", "Audience signal", "Writing takeaway"])
       .filter(row => row["Skit ID"] && row["Writing takeaway"]);
@@ -127,7 +145,7 @@
     });
   }
 
-  const api = { age, asDay, rate, shortcode, topicFor, readMetrics, readSignals, trialCodes, trialComparisons, groupedRates };
+  const api = { age, asDay, rate, shortcode, topicFor, readMetrics, crossPlatformReelLink, readCrossPlatformPosts, readSignals, trialCodes, trialComparisons, groupedRates };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.ContentInsights = api;
 })(typeof window === "object" ? window : globalThis);
