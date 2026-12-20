@@ -2962,6 +2962,7 @@ function trialCalendarState(item,now=Date.now()) {
   return {colour:"needs-upload",label:"Planned"};
 }
 function calendarPlanColour(entry,now=Date.now()) {
+  if(entry.planUnverified)return "incomplete";
   if(entry.kind==="Trial Reel"){
     if(/^Published – verified$/i.test(entry.status))return "ready";
     if(/^Queued – verified$/i.test(entry.status))return publicationOverdue(entry.date,entry.time,now)?"incomplete":"ready";
@@ -2971,6 +2972,7 @@ function calendarPlanColour(entry,now=Date.now()) {
   return state==="published"?"ready":state==="queued"?(publicationOverdue(entry.date,entry.time,now)?"incomplete":"ready"):state==="incomplete"?"incomplete":"needs-upload";
 }
 function contentPlanLabel(entry,now=Date.now()) {
+  if(entry.planUnverified)return "Schedule unverified";
   if(entry.kind==="Trial Reel"){
     if(/^Queued – verified$/i.test(entry.status))return publicationOverdue(entry.date,entry.time,now)?"Past due · verify":"Queued";
     if(/^Published – verified$/i.test(entry.status))return "Posted";
@@ -3087,17 +3089,18 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
   const scripts = data.content?.items || [];
   const [view, setView] = useState("Calendar"), [filter, setFilter] = useState("all");
   const [intakeOpen,setIntakeOpen] = useState(null);
-  const [contentPlan,setContentPlan] = useState([]), [planError,setPlanError] = useState(""), [planDetail,setPlanDetail] = useState(null);
+  const [contentPlan,setContentPlan] = useState([]), [planError,setPlanError] = useState(""), [planState,setPlanState] = useState("loading"), [planDetail,setPlanDetail] = useState(null);
   useEffect(()=>{
-    if (!registry?.active) {setContentPlan([]);setPlanError("");return;}
+    if (!registry?.active) {setPlanState("unavailable");setPlanError("");return;}
+    setPlanState("loading");
     let cancelled=false, busy=false;
     const refresh=async()=>{
       if(busy||document.hidden)return;
       busy=true;
       try {
         const result=await registry.sheetFetch("values/"+encodeURIComponent("'Content Plan'!A1:K500")+"?valueRenderOption=FORMATTED_VALUE");
-        if(!cancelled){setContentPlan(parseContentPlan(result.values));setPlanError("");}
-      } catch(e) {if(!cancelled)setPlanError("Content plan unavailable. Existing Trial Reel jobs remain visible.");}
+        if(!cancelled){setContentPlan(parseContentPlan(result.values));setPlanError("");setPlanState("ready");}
+      } catch(e) {if(!cancelled){setPlanError("Content plan unavailable. Existing Trial Reel jobs remain visible.");setPlanState("unavailable");}}
       finally {busy=false;}
     };
     refresh();
@@ -3190,7 +3193,8 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
   }
   for (const entry of mergeContentPlan(contentPlan,scripts,items,snapshot?.jobs||[],month,q)) {
     if(!byDay.has(entry.date)) byDay.set(entry.date,[]);
-    byDay.get(entry.date).push({entry,time:entry.time});
+    const planUnverified=planState!=="ready"&&mainPlanState(entry.status)!=="published"&&!/^Published – verified$/i.test(entry.status);
+    byDay.get(entry.date).push({entry:{...entry,planUnverified},time:entry.time});
   }
   for (const events of byDay.values()) events.sort((a,b)=>a.time.localeCompare(b.time));
   return <section className="tr-root creator-trials" aria-label="Content Calendar">
@@ -3215,7 +3219,8 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
     </>}
     {view==="Calendar"&&<>
       {planError&&<p className="tr-error" role="alert">{planError}</p>}
-      {!registry?.active&&<p className="tr-muted">Connect the Skit Registry to see the repost plan. Live trials remain visible.</p>}
+      {planState==="loading"&&<p className="tr-muted" role="status">Checking the content plan…</p>}
+      {!registry?.active&&<p className="tr-muted">Content plan not connected. Schedule status is unverified until the plan loads; live trials remain visible.</p>}
       <section className="creator-calendar" aria-label="Content calendar">
         <header className="creator-calendar-head">
           <div><span className="creator-zone">SAST</span><h3>{monthStart.toLocaleDateString("en-ZA",{timeZone:"Africa/Johannesburg",month:"long",year:"numeric"})}</h3></div>
@@ -3241,7 +3246,7 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
               <span>{index+1}</span>
               {(byDay.get(day)||[]).map(({item,entry,time})=>item?<button key={item.id} title={time+" · Trial Reel · "+item.title+" · "+item.status} data-kind="trial" data-status={trialCalendarState(item).colour} onClick={()=>setFocus(item.id)}>
                 <time>{time} · <strong>🧪 TRIAL</strong> · {trialCalendarState(item).label}</time><span>{item.title}</span>
-              </button>:<button key={entry.id} data-kind={entry.kind==="Fresh skit"?"fresh":entry.kind==="Regular repost"?"regular":"trial"} data-status={calendarPlanColour(entry)} title={entry.title+" · "+entry.status} onClick={()=>entry.kind!=="Trial Reel"?setIntakeOpen(entry):setPlanDetail(entry)}>
+              </button>:<button key={entry.id} data-kind={entry.kind==="Fresh skit"?"fresh":entry.kind==="Regular repost"?"regular":"trial"} data-status={calendarPlanColour(entry)} disabled={entry.planUnverified} title={entry.title+" · "+(entry.planUnverified?"Schedule unverified – wait for plan refresh":entry.status)} onClick={()=>entry.kind!=="Trial Reel"?setIntakeOpen(entry):setPlanDetail(entry)}>
                 <time>{time?time+" · ":""}<strong>{entry.kind==="Fresh skit"?"🎬 FRESH":entry.kind==="Regular repost"?"⭐ REPOST":"🧪 TRIAL"}</strong> · {contentPlanLabel(entry)}</time><span>{entry.title}</span>
               </button>)}
             </div>;
