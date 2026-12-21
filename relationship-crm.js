@@ -34,7 +34,7 @@
       return item;
     });
     if (new Set(r.touches.map(t=>t.id)).size!==r.touches.length) throw Error("Duplicate touch ID.");
-    r.lastTouch = [r.lastTouch,...r.touches.map(t=>t.date)].filter(Boolean).sort().pop()||"";
+    r.lastTouch = [r.lastTouch,...r.touches.filter(t=>t.type!=="Note").map(t=>t.date)].filter(Boolean).sort().pop()||"";
     return r;
   }
   function applyImport(existing, raw) {

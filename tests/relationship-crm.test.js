@@ -17,7 +17,7 @@ test("import is additive and deduplicates contacts",()=>{
   assert.equal(result.rows[0],a);
 });
 test("touch history derives last contact without making up a date",()=>{
-  const r=api.cleanRecord(api.draft("warm",{company:"Example",touches:[{date:"2026-10-01",summary:"Meeting",type:"Meeting"},{date:"2026-12-01",summary:"Email",type:"Email"}]}));
+  const r=api.cleanRecord(api.draft("warm",{company:"Example",touches:[{date:"2026-10-01",summary:"Meeting",type:"Meeting"},{date:"2026-12-01",summary:"Email",type:"Email"},{date:"2026-12-20",summary:"Internal note",type:"Note"}]}));
   assert.equal(r.lastTouch,"2026-12-01");
   assert.equal(api.cleanRecord(api.draft("warm",{company:"No touch"})).lastTouch,"");
 });
