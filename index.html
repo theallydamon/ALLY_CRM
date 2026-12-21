@@ -3072,17 +3072,17 @@ function parseContentPlan(values) {
     const isFresh = kind==="Fresh skit";
     const safeUrl = /^[A-Za-z0-9_-]{5,30}$/.test(code||"") && url === "https://www.instagram.com/reel/"+code+"/" ? url : "";
     if(!isFresh&&!safeUrl) return [];
-    const id = isFresh ? "fresh-"+date+"-"+time : "plan-"+code;
+    const id = isFresh ? "fresh-"+date+"-"+time : "plan-"+code+"-"+date;
     if (seen.has(id)) return [];
     seen.add(id);
     return [{id,date,time,kind,title,status,code,url:safeUrl,originalDate,views,reason,platforms,ready:isFresh&&["queued","published"].includes(mainPlanState(status))}];
   });
 }
-function mergeContentPlan(plan, scripts, trialItems, jobs, month, query) {
+function mergeContentPlan(plan, scripts, trialItems, jobs, month, query, renderedTrials) {
   const search = String(query||"").toLowerCase();
   const matches = title=>!search||String(title||"").toLowerCase().includes(search);
   const short = url=>String(url||"").match(/instagram\.com\/reel\/([A-Za-z0-9_-]+)/)?.[1]||"";
-  const liveTrials = new Set([...trialItems.filter(i=>["scheduled","planned","posted"].includes(i.status)||(["missed","failed","uncertain"].includes(i.serverState)&&i.plannedAt)),...jobs.filter(i=>["scheduled","posted","publishing","awaiting_confirmation"].includes(i.status))].map(i=>short(i.originalUrl)).filter(Boolean));
+  const liveTrials = new Set(Array.from(renderedTrials||[]).flatMap(([date,entries])=>entries.filter(e=>e.item&&short(e.item.originalUrl)).map(e=>short(e.item.originalUrl)+"|"+date)));
   const freshDates = new Set();
   const fresh = scripts.flatMap(item=>{
     const date = String(item.scheduledFor||"").slice(0,10);
@@ -3094,7 +3094,7 @@ function mergeContentPlan(plan, scripts, trialItems, jobs, month, query) {
     const ready=Boolean(verified);
     return matches(item.title)?[{id:"script-"+item.id,scriptId:item.id,date,time:slot?.time||"18:00",kind:"Fresh skit",title:item.title,status:slot?.status||"Needs verified upload and schedule",ready,platforms:slot?.platforms,reason:slot?.reason}]:[];
   });
-  return [...fresh,...plan.filter(row=>row.date.startsWith(month)&&matches(row.title)&&!(row.kind==="Trial Reel"&&liveTrials.has(row.code))&&!(row.kind==="Fresh skit"&&freshDates.has(row.date)))];
+  return [...fresh,...plan.filter(row=>row.date.startsWith(month)&&matches(row.title)&&!(row.kind==="Trial Reel"&&liveTrials.has(row.code+"|"+row.date))&&!(row.kind==="Fresh skit"&&freshDates.has(row.date)))];
 }
 
 /* Private video preview metadata only; no OAuth tokens, video bytes or public share links. */
@@ -3270,7 +3270,7 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
     if (!byDay.has(day)) byDay.set(day,[]);
     byDay.get(day).push({item,time:local.slice(11)});
   }
-  for (const entry of mergeContentPlan(contentPlan,scripts,items,snapshot?.jobs||[],month,q)) {
+  for (const entry of mergeContentPlan(contentPlan,scripts,items,snapshot?.jobs||[],month,q,byDay)) {
     if(!byDay.has(entry.date)) byDay.set(entry.date,[]);
     const planUnverified=planState!=="ready"&&mainPlanState(entry.status)!=="published"&&!/^Published – verified$/i.test(entry.status);
     byDay.get(entry.date).push({entry:{...entry,planUnverified},time:entry.time});
