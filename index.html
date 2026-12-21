@@ -802,7 +802,6 @@ const SYNC_RETRY_DELAYS = [1200, 3000, 8000, 20000, 45000];
 const syncRetryDelay = (attempt) => SYNC_RETRY_DELAYS[Math.min(attempt, SYNC_RETRY_DELAYS.length - 1)];
 const isOffline = () => typeof navigator !== "undefined" && navigator.onLine === false;
 const isTransientSyncError = (e) => {
-  if (isOffline()) return true;
   if (!e) return true;
   if (e.code) return TRANSIENT_SYNC_CODES.indexOf(e.code) !== -1;
   return true; /* no code at all is a dropped request far more often than it is bad data */
@@ -3342,6 +3341,13 @@ function AllyCRM() {
   const [authReady, setAuthReady] = useState(false); // becomes true once we've heard back from Firebase at least once
   const [cloudState, setCloudState] = useState("offline"); // offline | loading | saving | synced | retry | error
   const [workspaceError, setWorkspaceError] = useState("");
+  const [lastVerifiedAt, setLastVerifiedAt] = useState(null);
+  const lastVerifiedRef = useRef(0);
+  const refreshWorkspace = useRef(() => {});
+  const markWorkspaceVerified = () => {
+    const now = Date.now(); lastVerifiedRef.current = now; setLastVerifiedAt(now);
+    try { if (user?.uid) localStorage.setItem("ally-crm-last-verified:" + user.uid, String(now)); } catch (e) {}
+  };
 
   /* ---------- active view profile (see VIEW_PROFILES) ----------
      Chosen strictly by the signed-in Google account. `user` is null for a beat while auth settles
@@ -3848,6 +3854,13 @@ function AllyCRM() {
   useEffect(() => {
     if (!fbDb || !user || !localLoaded) return;
     cloudLoadedFor.current = user.uid;
+    reconcileDone.current = false;
+    lastRemoteData.current = null;
+    lastCloudStr.current = null;
+    lastVerifiedRef.current = 0;
+    let priorVerified = null;
+    try { priorVerified = Number(localStorage.getItem("ally-crm-last-verified:" + user.uid)) || null; } catch (e) {}
+    setLastVerifiedAt(priorVerified);
     setCloudState("loading");
     setWorkspaceError("");
 
@@ -3866,91 +3879,165 @@ function AllyCRM() {
       retryTimer = setTimeout(() => { if (!cancelled) fn(); }, wait);
     };
 
-    const listen = () => {
-      unsub = docRef.onSnapshot(
-      async (snap) => {
-        attempt = 0;
-        if (!snap.exists || (snap.metadata && snap.metadata.hasPendingWrites)) return;
-        const raw = snap.data();
-        const needsContentMigration = window.BrandContent.migrate(raw.ally) !== raw.ally;
-        const remote = normaliseCloudData(raw);
-        if (!remote) return;
-        const current = { ally: allyRef.current, mama: mamaRef.current };
-        const base = lastRemoteData.current;
-        const incoming = base ? mergeLiveValue(base, current, remote) : remote;
+    // Only a server-confirmed snapshot is authoritative. A cached snapshot must not
+    // clear an offline warning or unlock the writer before reconciliation.
+    const applyRemote = (snap) => {
+      if (cancelled || !snap.exists || (snap.metadata && (snap.metadata.hasPendingWrites || snap.metadata.fromCache))) return false;
+      const raw = snap.data();
+      const needsContentMigration = window.BrandContent.migrate(raw.ally) !== raw.ally;
+      const remote = normaliseCloudData(raw);
+      if (!remote) return false;
+      const current = { ally: allyRef.current, mama: mamaRef.current };
+      const base = lastRemoteData.current;
+      const incoming = base ? mergeLiveValue(base, current, remote) : remote;
+      lastRemoteData.current = remote;
+      lastCloudStr.current = needsContentMigration ? null : JSON.stringify(remote);
+      if (!jsonEqual(incoming.ally, allyRef.current)) { allyRef.current = incoming.ally; setAlly(incoming.ally); }
+      if (!jsonEqual(incoming.mama, mamaRef.current)) { mamaRef.current = incoming.mama; setMama(incoming.mama); }
+      markWorkspaceVerified();
+      setWorkspaceError("");
+      setCloudState(!needsContentMigration && jsonEqual(incoming, remote) ? "synced" : "saving");
+      reconcileDone.current = true;
+      if (needsContentMigration) { clearTimeout(cloudTimer.current); cloudTimer.current=setTimeout(()=>runCloudSync.current(),900); }
+      return true;
+    };
 
-        lastRemoteData.current = remote;
-        lastCloudStr.current = needsContentMigration ? null : JSON.stringify(remote);
-        if (!jsonEqual(incoming.ally, allyRef.current)) setAlly(incoming.ally);
-        if (!jsonEqual(incoming.mama, mamaRef.current)) setMama(incoming.mama);
-        setWorkspaceError("");
-        setCloudState(!needsContentMigration && jsonEqual(incoming, remote) ? "synced" : "saving");
-        reconcileDone.current = true;
-        // Persist migration even when the browser's already-normalised local copy did not change.
-        if (needsContentMigration) { clearTimeout(cloudTimer.current); cloudTimer.current=setTimeout(()=>runCloudSync.current(),900); }
-      },
-      (err) => {
-        if (cancelled) return;
-        noteSyncFailure("live listener dropped", err);
-        if (err && err.code === "permission-denied") {
-          setCloudState("error");
-          setWorkspaceError(`${user.email || "This account"} does not have access to the shared ERP.`);
-          reconcileDone.current = true;
-          return;
-        }
-        /* Firestore does not restart a listener that has reported an error — it is finished, and
-           this tab would quietly stop receiving anybody else's changes until the page was reloaded.
-           Drop it properly and attach a fresh one. */
-        try { unsub(); } catch (e) {}
-        unsub = () => {};
-        setCloudState("retry");
-        setWorkspaceError(attempt >= 2 ? "Live updates dropped out. Reconnecting on its own — this device keeps working and keeps its own copy meanwhile." : "");
-        retryLater(listen);
+    const reportReadFailure = (error) => {
+      if (cancelled) return;
+      noteSyncFailure("server snapshot unavailable", error);
+      if (error && error.code === "permission-denied") {
+        setCloudState("error");
+        setWorkspaceError(`${user.email || "This account"} does not have access to the shared ERP.`);
+        return;
       }
+      setCloudState("retry");
+      setWorkspaceError("Live ERP refresh unavailable. Showing this device's last copy; retrying automatically.");
+    };
+
+    const listen = () => {
+      if (cancelled) return;
+      try { unsub(); } catch (e) {}
+      unsub = docRef.onSnapshot({ includeMetadataChanges: true },
+        (snap) => {
+          if (applyRemote(snap)) attempt = 0;
+          else if (!cancelled && snap.metadata?.fromCache && Date.now() - lastVerifiedRef.current > 90000) {
+            setCloudState("retry");
+            setWorkspaceError("Live ERP refresh unavailable. Showing this device's last copy; retrying automatically.");
+          }
+        },
+        (err) => {
+          if (cancelled) return;
+          reportReadFailure(err);
+          if (err && err.code === "permission-denied") return;
+          retryLater(listen);
+        }
       );
     };
 
-    const open = async () => {
+    // A server read is independent of the long-lived listener and runs immediately on
+    // startup. Existing workspaces need no write transaction just to be opened.
+    const decodeFirestore = (value) => {
+      if ("nullValue" in value) return null;
+      if ("booleanValue" in value) return value.booleanValue;
+      if ("integerValue" in value) return Number(value.integerValue);
+      if ("doubleValue" in value) return Number(value.doubleValue);
+      if ("stringValue" in value) return value.stringValue;
+      if ("timestampValue" in value) return value.timestampValue;
+      if ("arrayValue" in value) return (value.arrayValue.values || []).map(decodeFirestore);
+      if ("mapValue" in value) return Object.fromEntries(Object.entries(value.mapValue.fields || {}).map(([key, item]) => [key, decodeFirestore(item)]));
+      throw new Error("Unsupported ERP field in server snapshot");
+    };
+    // If the Firebase SDK's streaming transport fails, use a separate authenticated
+    // HTTPS read of the same document. Firebase rules still authorize the signed-in
+    // user; no proxy, service account, public copy or credentials are introduced.
+    const readViaHttps = async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
       try {
-        /* Transaction prevents two first-time sessions from creating competing workspace copies. */
-        await fbDb.runTransaction(async (transaction) => {
-          const shared = await transaction.get(docRef);
-          if (shared.exists) return;
-          const legacy = await transaction.get(legacyRef);
-          const legacyData = legacy.exists ? normaliseCloudData(legacy.data()) : null;
-          const seed = legacyData || { ally: allyRef.current, mama: mamaRef.current };
-          transaction.set(docRef, {
-            ...seed,
-            workspaceId: CRM_WORKSPACE_ID,
-            updatedAt: window.firebase.firestore.FieldValue.serverTimestamp(),
-            updatedBy: user.email || user.uid,
+        const token = await user.getIdToken();
+        const url = "https://firestore.googleapis.com/v1/projects/" + firebaseConfig.projectId + "/databases/(default)/documents/" + CRM_WORKSPACE_PATH;
+        const response = await fetch(url, { headers: { Authorization: "Bearer " + token }, cache: "no-store", signal: controller.signal });
+        if (response.status === 404) throw new Error("ERP document unavailable via HTTPS");
+        if (!response.ok) {
+          const error = new Error("ERP HTTPS read failed (" + response.status + ")");
+          error.code = response.status === 403 ? "permission-denied" : response.status === 401 ? "unauthenticated" : "unavailable";
+          throw error;
+        }
+        const document = await response.json();
+        const raw = decodeFirestore({mapValue: { fields: document.fields || {} }});
+        if (!raw.ally || !raw.mama) throw new Error("Incomplete ERP server snapshot");
+        return { exists: true, metadata: { fromCache: false, hasPendingWrites: false }, data: () => raw };
+      } finally { clearTimeout(timer); }
+    };
+    const getServerSnapshot = async () => {
+      let timeout;
+      try {
+        const snap = await Promise.race([
+          docRef.get({ source: "server" }),
+          new Promise((_, reject) => { timeout = setTimeout(() => { const error = new Error("ERP server read timed out"); error.code = "deadline-exceeded"; reject(error); }, 7000); })
+        ]);
+        if (snap.metadata?.fromCache) throw new Error("Cached ERP snapshot");
+        return snap;
+      } catch (e) {
+        if (e && e.code === "permission-denied") throw e;
+        return await readViaHttps();
+      } finally { clearTimeout(timeout); }
+    };
+    let reading = false;
+    const open = async () => {
+      if (cancelled || reading || syncInFlight.current) return;
+      reading = true;
+      const baseAtStart = lastRemoteData.current;
+      const checkedAtStart = lastVerifiedRef.current;
+      try {
+        let shared = await getServerSnapshot();
+        if (cancelled) return;
+        if (!shared.exists) {
+          // Keep the existing first-run migration, but only after the server confirms
+          // the shared workspace is actually absent.
+          await fbDb.runTransaction(async (transaction) => {
+            const current = await transaction.get(docRef);
+            if (current.exists) return;
+            const legacy = await transaction.get(legacyRef);
+            const legacyData = legacy.exists ? normaliseCloudData(legacy.data()) : null;
+            const seed = legacyData || { ally: allyRef.current, mama: mamaRef.current };
+            transaction.set(docRef, { ...seed, workspaceId: CRM_WORKSPACE_ID,
+              updatedAt: window.firebase.firestore.FieldValue.serverTimestamp(), updatedBy: user.email || user.uid });
           });
-        });
+          shared = await getServerSnapshot();
+        }
+        if (cancelled) return;
+        // Avoid applying an older request after a newer listener update or write.
+        if (lastRemoteData.current === baseAtStart && !syncInFlight.current) {
+          if (!applyRemote(shared)) throw new Error("ERP did not return a confirmed workspace snapshot");
+        }
+        attempt = 0;
+        if (!reconcileDone.current) throw new Error("ERP workspace not reconciled");
+        if (!listening) { listening = true; listen(); }
       } catch (e) {
         if (cancelled) return;
-        noteSyncFailure("workspace could not be opened", e);
-        if (e && e.code === "permission-denied") {
-          setCloudState("error");
-          setWorkspaceError(`${user.email || "This account"} does not have access to the shared ERP.`);
-          reconcileDone.current = true;
-          return;
-        }
-        /* Deliberately NOT marking the reconcile done here. That flag is what unlocks the writer
-           below, and unlocking it without ever having seen the server copy would let this device
-           push its own state over whatever is actually in the cloud. Keep trying instead. */
-        setCloudState("retry");
-        setWorkspaceError(attempt >= 2 ? "Cannot reach the shared ERP right now. Still trying — nothing is lost, this device keeps its own copy." : "");
-        retryLater(open);
-        return;
-      }
-      if (cancelled) return;
-      listen();
+        if (lastVerifiedRef.current <= checkedAtStart) reportReadFailure(e);
+        if ((e && e.code) !== "permission-denied" && !reconcileDone.current) retryLater(open);
+      } finally { reading = false; }
     };
+    let listening = false;
+    refreshWorkspace.current = open;
+    const onVisible = () => { if (document.visibilityState === "visible") open(); };
+    const refreshBeat = setInterval(onVisible, 60000);
+    window.addEventListener("online", open);
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+
     open();
 
     return () => {
       cancelled = true;
       clearTimeout(retryTimer);
+      clearInterval(refreshBeat);
+      window.removeEventListener("online", open);
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+      refreshWorkspace.current = () => {};
       unsub();
     };
   }, [user, localLoaded]);
@@ -3981,15 +4068,12 @@ function AllyCRM() {
     if (!local.ally || !local.mama) return;
     const localStr = JSON.stringify(local);
     if (lastCloudStr.current && localStr === lastCloudStr.current) {
-      syncAttempt.current = 0; setWorkspaceError(""); setCloudState("synced"); return;
-    }
-    /* Nothing is gained by attempting a transaction with no connection — it cannot be queued, it
-       just fails. Hold the change; the online listener below fires the moment the network is back. */
-    if (isOffline()) {
-      setCloudState("retry");
-      setWorkspaceError("No connection right now. This change is saved on this device and goes up as soon as you are back online.");
+      syncAttempt.current = 0;
+      if (Date.now() - lastVerifiedRef.current < 90000) { setWorkspaceError(""); setCloudState("synced"); }
       return;
     }
+    // navigator.onLine is a browser hint, not a test of Firestore connectivity.
+    // Attempt the authenticated transaction even when the browser reports offline.
 
     syncInFlight.current = true;
     try {
@@ -4010,6 +4094,7 @@ function AllyCRM() {
       });
       lastRemoteData.current = merged;
       lastCloudStr.current = JSON.stringify(merged);
+      markWorkspaceVerified();
       syncAttempt.current = 0;
 
       // If local state hasn't changed while transaction was in flight, sync state.
@@ -4066,7 +4151,7 @@ function AllyCRM() {
     const currentStr = JSON.stringify({ ally, mama });
     if (lastCloudStr.current && currentStr === lastCloudStr.current) {
       syncAttempt.current = 0;
-      setCloudState("synced");
+      if (Date.now() - lastVerifiedRef.current < 90000) setCloudState("synced");
       return;
     }
     syncFatal.current = false;
@@ -4624,7 +4709,7 @@ if (mChanged) setMama((prev) => ({ ...prev, tasks: adminTasks, creators }));
               </button>
               <input ref={importInputRef} type="file" accept="application/json" onChange={handleImportFile} style={{ display: "none" }} />
             </div>
-            {user && <CalendarChip cal={cal} registry={registry} crmEmail={user.email || ""} showRegistry={profile.id !== "work"} cloudState={cloudState} workspaceError={workspaceError} />}
+            {user && <CalendarChip cal={cal} registry={registry} crmEmail={user.email || ""} showRegistry={profile.id !== "work"} cloudState={cloudState} workspaceError={workspaceError} lastVerifiedAt={lastVerifiedAt} refreshWorkspace={()=>refreshWorkspace.current()} />}
             {fbAuth && user && (
               <div className="flex items-center gap-1.5" title={`Signed in as ${user.email}`}>
                 {user.photoURL
@@ -4891,7 +4976,7 @@ function CompleteCheckbox({ onComplete, size = 18, mt = 0, label = "Mark complet
 
    The popover is the disconnect affordance 02-GOAL.md requires. Do not promote any of this back
    into the page body. */
-function CalendarChip({ cal, registry, crmEmail, showRegistry = true, cloudState, workspaceError }) {
+function CalendarChip({ cal, registry, crmEmail, showRegistry = true, cloudState, workspaceError, lastVerifiedAt, refreshWorkspace }) {
   const { connected, connecting, account, calError, gisReady, grant, disconnect } = cal;
   const [open, setOpen] = useState(false);
   const brandEnabled=showRegistry&&crmEmail.toLowerCase()==='theallydamon@gmail.com';
@@ -4926,8 +5011,10 @@ function CalendarChip({ cal, registry, crmEmail, showRegistry = true, cloudState
           <div onClick={() => setOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 40 }} />
           <div role="dialog" aria-label="Connections" style={{ position: "absolute", right: 0, top: "calc(100% + 7px)", zIndex: 41, width: 360, maxWidth: "calc(100vw - 32px)", maxHeight: "75vh", overflowY: "auto", ...card, borderRadius: 13, padding: 13, boxShadow: "0 18px 44px rgba(0,0,0,0.6)" }}>
             <div className="brand-row" style={{fontWeight:700,fontSize:13,marginBottom:12}}><span>Connections</span><button style={iconBtn} aria-label="Close connections" onClick={()=>setOpen(false)}>✕</button></div>
-            <div style={{fontSize:12.5,fontWeight:700}}>ERP database <span style={{fontSize:10.5,color:cloudState==='synced'?C.mint:MUT}}>{cloudState==='synced'?'· saved':cloudState==='saving'?'· saving':cloudState==='loading'?'· loading':'· needs attention'}</span></div>
+            <div style={{fontSize:12.5,fontWeight:700}}>ERP database <span style={{fontSize:10.5,color:cloudState==='synced'?C.mint:MUT}}>{cloudState==='synced'?'· live / saved':cloudState==='saving'?'· saving':cloudState==='loading'?'· loading':'· needs attention'}</span></div>
             {workspaceError&&<p role="alert" className="brand-error">{workspaceError}</p>}
+            <div style={{fontSize:10.5,color:MUT,marginTop:4}}>Last verified server sync: {lastVerifiedAt ? new Date(lastVerifiedAt).toLocaleString("en-ZA",{timeZone:"Africa/Johannesburg"}) : "Awaiting server confirmation"}</div>
+            <button className="brand-btn" style={{marginTop:6,marginBottom:6}} onClick={refreshWorkspace}>Refresh ERP now</button>
             {brandEnabled&&<div style={{fontSize:10.5,color:MUT,marginTop:4,marginBottom:12}}>Background connector · {brandConnection.status&&!brandConnection.error?'reachable':brandConnection.loading?'checking':'check access'}</div>}
             <div style={{ fontWeight: 700, fontSize: 12.5, marginBottom: 2 }}>
               Google Calendar {connected ? <span style={{ color: C.mint, fontWeight: 600 }}>· connected</span> : <span style={{ color: MUT, fontWeight: 400 }}>· not connected</span>}
