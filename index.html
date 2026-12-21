@@ -2970,6 +2970,63 @@ function ContentInsightsModule({data, q = "", registry, navigateToTask}) {
   </section>;
 }
 
+
+/* Historical imports are separate from the normal new-post workflow. Source data is
+   read privately from the authenticated registry; nothing from the corpus is embedded here. */
+function historicalArchivePlan(values, items) {
+  const [header=[], ...rows]=values||[];
+  const required=["Platform","Platform post ID","Native URL","Published","Proposed title","Action","Review status","Performed dialogue review","Dialogue QA status","Evidence / provenance"];
+  if(!required.every(key=>header.includes(key)))throw Error("Historical staging columns changed.");
+  const read=row=>Object.fromEntries(header.map((name,i)=>[name,String(row[i]??"")]));
+  const candidates=rows.map(read).filter(r=>r.Action==="New script"&&r["Review status"]==="Ready for classification"&&r["Platform"]==="instagram");
+  const norm=t=>String(t||"").toLowerCase().replace(/^#\d+\s*[—–-]\s*/,"").replace(/[^a-z0-9]+/g," ").trim();
+  const sourceKey=r=>"historical-recovered:instagram:"+r["Platform post ID"];
+  const titleCounts=new Map();
+  for(const r of candidates){const key=norm(r["Proposed title"]);titleCounts.set(key,(titleCounts.get(key)||0)+1);}
+  const bySource=new Map(items.filter(i=>i.sourceKey).map(i=>[i.sourceKey,i]));
+  const usedIds=new Set(items.map(i=>i.id));
+  const existingTitles=new Set(items.map(i=>norm(i.title)));
+  const seen=new Set(),add=[],fix=[],skipped=[];
+  for(const r of candidates){
+    const code=r["Platform post ID"],date=r.Published,titleRaw=r["Proposed title"].trim().replace(/:$/,""),draft=r["Performed dialogue review"],key=sourceKey(r);
+    const dateMs=Date.parse(date);
+    if(!/^[\w-]+$/.test(code)||r["Native URL"]!=="https://www.instagram.com/reel/"+code+"/"||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(dateMs)||new Date(dateMs).toISOString().slice(0,10)!==date||date>todayISO()||!titleRaw||!draft||!r["Dialogue QA status"]||seen.has(code)){skipped.push(code||"invalid row");continue;}
+    seen.add(code);
+    const prior=bySource.get(key);
+    if(prior){if(prior.status==="Posted"&&prior.sourceUrl===r["Native URL"]&&prior.postedAt!==date)fix.push({id:prior.id,postedAt:date});else if(prior.status!=="Posted"||prior.sourceUrl!==r["Native URL"])skipped.push(code);continue;}
+    let title=titleRaw;
+    if(existingTitles.has(norm(title))){if(!/distinct script|distinct variant|variant is not/i.test(r["Evidence / provenance"])){skipped.push(code);continue;}title+=" (historical variant "+date+")";}
+    else if(titleCounts.get(norm(titleRaw))>1)title+=" ("+date+")";
+    const id="recovered-ig-"+code;
+    if(usedIds.has(id)||existingTitles.has(norm(title))){skipped.push(code);continue;}
+    const desc="Historical publication date: "+date+".\nRECOVERED PERFORMANCE TRANSCRIPT — not an original authored script; visual/subtitle review, exact audio not independently verified. Retain all uncertainty flags.\nSource: "+r["Native URL"]+"\n\n"+draft;
+    add.push({id,title,desc,descHtml:false,status:"Posted",created:todayISO(),postedAt:date,due:null,scheduledFor:null,priority:"Medium",paused:false,sourceKey:key,sourceUrl:r["Native URL"],links:[{id:id+"-source",label:"Source",url:r["Native URL"]}],corpusSource:"Recovered performance transcript"});
+    usedIds.add(id);existingTitles.add(norm(title));
+  }
+  return {add,fix,skipped,candidates:candidates.length};
+}
+function HistoricalArchiveImport({data,setData,registry}){
+  const [busy,setBusy]=useState(false),[message,setMessage]=useState("");
+  const run=async()=>{
+    setBusy(true);setMessage("");
+    try{
+      const result=await registry.sheetFetch("values/"+encodeURIComponent("'Reconciliation staging'!A1:W500")+"?valueRenderOption=FORMATTED_VALUE");
+      const plan=historicalArchivePlan(result.values,data.content?.items||[]);
+      if(!plan.add.length&&!plan.fix.length){setMessage("No new eligible historical scripts. "+plan.skipped.length+" need review.");return;}
+      if(!window.confirm("Import "+plan.add.length+" recovered scripts into Posted and correct "+plan.fix.length+" historical dates? "+plan.skipped.length+" skipped. No scheduled posts will change."))return;
+      setData(current=>{
+        const next=historicalArchivePlan(result.values,current.content?.items||[]);
+        // Recompute against current live state; never replace the entire workspace or lastPosted.
+        const corrections=new Map(next.fix.map(item=>[item.id,item.postedAt]));
+        return {...current,content:{...current.content,items:[...(current.content?.items||[]).map(item=>corrections.has(item.id)?{...item,postedAt:corrections.get(item.id)}:item),...next.add]}};
+      });
+      setMessage("Archive changes submitted: "+plan.add.length+" new scripts, "+plan.fix.length+" date corrections, "+plan.skipped.length+" skipped. Verify sync before linking metrics.");
+    }catch(e){setMessage("Archive import stopped: "+(e?.message||"unknown error"));}
+    finally{setBusy(false);}
+  };
+  return React.createElement("details",{className:"tr-muted",style:{marginBottom:12}},React.createElement("summary",null,"Historical archive"),React.createElement("button",{disabled:busy||!registry.active,onClick:run,style:{marginTop:8}},busy?"Checking staging…":"Import reviewed historical scripts"),message&&React.createElement("p",{role:"status",style:{marginTop:8}},message));
+}
+
 function mainPlanState(status) {
   const s=String(status||"").trim();
   if(/^(Published – verified all four|All four platforms published – verified)$/i.test(s)) return "published";
@@ -4733,7 +4790,7 @@ if (mChanged) setMama((prev) => ({ ...prev, tasks: adminTasks, creators }));
               {tab === "overview" && <PersonalModule ally={ally} mama={mama} go={goFromHome} setAlly={setAlly} setMama={setMama} q={q} navRequest={navRequest} navigateToTask={navigateToTask} completeTask={completeTask} cal={cal} onSchedule={scheduleTask} onMove={moveScheduled} onResize={resizeScheduled} onUnschedule={unscheduleTask} onDeleteEvent={deleteOrphanEvent} syncTick={syncTick} profile={profile} />}
               {tab === "content" && <ContentModule pipeline={tab} data={ally} setData={setAlly} q={q} navRequest={navRequest} onContentSchedule={syncContentCalendar} registry={registry} />}
               {tab === "trialReels" && <TrialReelsModule data={ally} setData={setAlly} q={q} navigateToTask={navigateToTask} registry={registry} go={go} />}
-              {tab === "insights" && profile.id === "personal" && <ContentInsightsModule data={ally} q={q} registry={registry} navigateToTask={navigateToTask} go={go} />}
+              {tab === "insights" && profile.id === "personal" && <><HistoricalArchiveImport data={ally} setData={setAlly} registry={registry}/><ContentInsightsModule data={ally} q={q} registry={registry} navigateToTask={navigateToTask} go={go} /></>}
               {tab === "lifeAdmin" && <LifeAdminModule data={ally} setData={setAlly} q={q} />}
               {["brandContent", "deals"].includes(tab) && <DealsModule data={ally} setData={setAlly} q={q} navRequest={navRequest} onContentSchedule={syncContentCalendar} registry={registry} />}
               {tab === "mama" && <MamaModule data={mama} setData={setMama} ally={ally} setAlly={setAlly} q={q} navRequest={navRequest} navigateToTask={navigateToTask} completeTask={completeTask} />}
