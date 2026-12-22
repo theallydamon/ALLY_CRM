@@ -189,3 +189,25 @@ test('MAMA read-only connection cannot mutate work records',async()=>{
  const result=await h.rpc('tools/call',{name:'saveWorkTask',arguments:{destination:'admin',requestId:'deny',fields:{title:'Denied',sourceKey:'deny'}}},s.token);
  assert.equal(result.body.result.isError,true);assert.equal(h.writes,0);
 });
+test('MAMA connection renews beyond 90 days and remains revocable',async()=>{
+  const h=harness(true),s=await login(h,undefined,true,true);
+  assert.equal(s.client.client_secret_expires_at,0);
+  const originalNow=Date.now,started=Date.now();
+  try {
+    Date.now=()=>started+366*86400000;
+    assert.equal((await h.rpc('tools/list',{},s.token)).status,401);
+    const input={grant_type:'refresh_token',client_id:s.client.client_id,client_secret:s.client.client_secret,refresh_token:s.refresh,resource:BASE+'/mcp'};
+    const renewed=await h.request('/oauth/token',{body:input});
+    assert.equal(renewed.status,200);assert.equal(renewed.body.expires_in,3600);
+    assert.equal((await h.request('/oauth/token',{body:input})).body.error,'invalid_grant');
+    const read=await h.rpc('tools/call',{name:'getWorkRecord',arguments:{kind:'creator',id:'creator-fixture'}},renewed.body.access_token);
+    assert.equal(read.body.result.structuredContent.record.name,'Fixture Creator');
+    h.revokeGoogle=true;
+    const blocked=await h.rpc('tools/call',{name:'getWorkRecord',arguments:{kind:'creator',id:'creator-fixture'}},renewed.body.access_token);
+    assert.equal(blocked.body.result.isError,true);h.revokeGoogle=false;
+    const revoked=await h.request('/oauth/revoke',{body:{client_id:s.client.client_id,client_secret:s.client.client_secret,token:renewed.body.refresh_token}});
+    assert.equal(revoked.status,200);
+    assert.equal((await h.rpc('tools/list',{},renewed.body.access_token)).status,401);
+    assert.equal((await h.request('/oauth/token',{body:{...input,refresh_token:renewed.body.refresh_token}})).body.error,'invalid_grant');
+  } finally {Date.now=originalNow;}
+});
