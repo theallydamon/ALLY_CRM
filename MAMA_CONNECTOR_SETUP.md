@@ -14,7 +14,9 @@ After deployment set the Worker secrets through the Cloudflare dashboard or Wran
 
 Keep website restrictions on the Firebase browser key. Add exactly https://ally-crm-chatgpt.ally-ad8.workers.dev/* to the existing browser-key website allowlist, and add exactly ally-crm-chatgpt.ally-ad8.workers.dev in Firebase Authentication's Authorized domains. Do not remove restrictions or modify Firestore rules.
 
-The health endpoint /health must return version 3.1.0 and configured true before registering the ChatGPT connector. Health does not establish live access.
+MAMA sign-in uses Google Identity Services to return a Google ID token, then Firebase signInWithCredential to obtain the existing Firebase identity. Add exactly https://ally-crm-chatgpt.ally-ad8.workers.dev as an Authorized JavaScript origin on the existing Google web client. This flow does not use the shared Google client secrets that support Drive and brand workflows. The encrypted MAMA connection has no scheduled expiry; Google revocation and explicit disconnection still end access.
+
+The health endpoint /health must return version 3.2.0 and configured true before registering the ChatGPT connector. Health does not establish live access.
 
 ## ChatGPT
 
