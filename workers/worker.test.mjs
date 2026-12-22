@@ -6,6 +6,7 @@ import { createHandler } from './worker.mjs';
 import { decode, encode, verifyIdentity, Workspace } from './firebase.mjs';
 import { Store, sha256, seal, unseal } from './store.mjs';
 import { callRecord } from './records.mjs';
+import { runTests as runWorkRecordTests } from './work-records.test.mjs';
 const BASE='https://ally-crm-connector.theallydamon.workers.dev';
 const CALLBACK='https://chatgpt.com/connector_platform_oauth_redirect';
 function sqliteD1() {
@@ -17,13 +18,14 @@ function jwt(email='theallydamon@gmail.com',uid='owner',changes={}) {
   const now=Math.floor(Date.now()/1000);
   return 'header.'+Buffer.from(JSON.stringify({aud:'ally-crm-cbdd1',iss:'https://securetoken.google.com/ally-crm-cbdd1',sub:uid,email,exp:now+3600,auth_time:now-10,...changes})).toString('base64url')+'.fixture-only';
 }
-function harness() {
+function harness(workOnly = false) {
   const db=sqliteD1(),env={AUTH_DB:db,CONNECTION_KEY:Buffer.alloc(32,7).toString('base64'),FIREBASE_PROJECT:'ally-crm-cbdd1',FIREBASE_API_KEY:'fixture-browser-key',FIREBASE_SERVER_API_KEY:'fixture-server-key',PUBLIC_ORIGIN:BASE};
   let revision=0,writes=0,conflicts=0,revokeGoogle=false;
   const docs=new Map([
     ['workspaces/ally-crm',{fields:encode({ally:{lifeAdmin:{items:[]},content:{items:[]},brandContent:{items:[]},musicContent:{items:[]},deals:{deals:[]}},mama:{tasks:[]},manualField:{timestampValueAsText:'preserve me'}}).mapValue.fields,updateTime:'revision0'}],
     ['users/owner',{fields:encode({legacySettings:'keep me'}).mapValue.fields,updateTime:'revision0'}]
   ]);
+  if(workOnly){docs.set('users/other',{fields:encode({}).mapValue.fields,updateTime:'revision0'});docs.set('workspaces/ally-crm',{fields:encode({ally:{lifeAdmin:{items:[{id:'private',title:'Private fixture'}]}},mama:{creators:[{id:'creator-fixture',name:'Fixture Creator',notes:'Test notes',links:[{url:'https://example.com',label:'Strategy'}],tasks:[]}],tasks:[]}}).mapValue.fields,updateTime:'revision0'});}
   const respond=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'content-type':'application/json'}});
   const fetcher=async (url,init={})=>{
     url=new URL(url);
@@ -55,7 +57,7 @@ function harness() {
     const key=url.pathname.split('/documents/')[1];
     return docs.has(key)?respond(docs.get(key)):respond({error:{status:'NOT_FOUND'}},404);
   };
-  const handler=createHandler(fetcher);
+  const handler=createHandler(fetcher,{workOnly});
   async function request(path,{method='POST',body,token,headers={}}={}) {
     const response=await handler(new Request(BASE+path,{method,headers:{...(body!==undefined?{'content-type':'application/json'}:{}),...(token?{authorization:'Bearer '+token}:{}),...headers},...(body!==undefined?{body:JSON.stringify(body)}:{})}),env);
     const content=await response.text(); let result;try{result=JSON.parse(content);}catch{result=content;}
@@ -64,14 +66,14 @@ function harness() {
   const rpc=(method,params,token)=>request('/mcp',{body:{jsonrpc:'2.0',id:1,method,params},token});
   return {db,env,docs,fetcher,request,rpc,get writes(){return writes;},set conflicts(value){conflicts=value;},set revokeGoogle(value){revokeGoogle=value;}};
 }
-async function login(h,scope='crm.records.read crm.records.write offline_access',exchangeNow=true) {
+async function login(h,scope='crm.records.read crm.records.write offline_access',exchangeNow=true,mama=false) {
   const registration=await h.request('/oauth/register',{body:{redirect_uris:[CALLBACK],client_name:'Fixture'}});assert.equal(registration.status,201);const client=registration.body;
   const verifier='abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG',challenge=Buffer.from(sha256(verifier),'hex').toString('base64url');
   const q=new URLSearchParams({response_type:'code',client_id:client.client_id,redirect_uri:CALLBACK,code_challenge:challenge,code_challenge_method:'S256',scope,resource:BASE+'/mcp',state:'fixture-state'});
   const authorization=await h.request('/oauth/authorize?'+q,{method:'GET'});assert.equal(authorization.status,200);assert.match(authorization.body,/encrypted Firebase/);
   assert.match(authorization.body,/fixture-browser-key/);assert.ok(!authorization.body.includes('fixture-server-key'));
   const row=h.db.sql.prepare("SELECT key FROM auth_state WHERE key LIKE 'pending:%' AND consumed=0").get();const pendingId=row.key.slice(8);
-  const approval=await h.request('/oauth/approve',{body:{pendingId,idToken:jwt(),refreshToken:'fixture-refresh'}});assert.equal(approval.status,200);
+  const approval=await h.request('/oauth/approve',{body:{pendingId,idToken:mama?jwt('ally@mama.co.za','other'):jwt(),refreshToken:mama?'other-user':'fixture-refresh'}});assert.equal(approval.status,200);
   const redirect=new URL(approval.body.redirect);assert.equal(redirect.searchParams.get('iss'),BASE);assert.equal(redirect.searchParams.get('state'),'fixture-state');
   const exchange={grant_type:'authorization_code',client_id:client.client_id,client_secret:client.client_secret,redirect_uri:CALLBACK,code:redirect.searchParams.get('code'),code_verifier:verifier,resource:BASE+'/mcp'};
   if (!exchangeNow) return {client,exchange,pendingId};
@@ -159,4 +161,31 @@ test('transport metadata, origin rejection, missing auth and rate limits',async(
   assert.equal((await h.request('/oauth/register',{body:{redirect_uris:[CALLBACK]},headers:{origin:'https://evil.test'}})).status,403);
   const store=new Store(h.db);for(let i=0;i<60;i++)assert.equal(await store.limit('fixture'),true);assert.equal(await store.limit('fixture'),false);
   assert.equal((await h.request('/oauth/register',{body:{redirect_uris:['https://evil.test/callback']}})).status,400);
+});
+
+// Tests for the separate single-account worker; no production data is used.
+test('MAMA work-only record validation and atomic operation replay',async()=>{ await runWorkRecordTests(); });
+test('MAMA connection rejects the personal identity at consent',async()=>{
+  const h=harness(true);await assert.rejects(login(h),/403/);assert.equal(h.writes,0);
+});
+test('MAMA account discovers only work tools and returns creator resources',async()=>{
+  const h=harness(true),s=await login(h,undefined,true,true);
+  const tools=await h.rpc('tools/list',{},s.token);
+  assert.deepEqual(tools.body.result.tools.map(t=>t.name),['searchWorkRecords','getWorkRecord','saveWorkTask']);
+  const personal=await h.rpc('tools/call',{name:'searchCrmRecords',arguments:{}},s.token);
+  assert.equal(personal.body.error.code,-32601);
+  const read=await h.rpc('tools/call',{name:'getWorkRecord',arguments:{kind:'creator',id:'creator-fixture'}},s.token);
+  assert.equal(read.body.result.structuredContent.record.links[0].label,'Strategy');
+  const args={destination:'creator',parentId:'creator-fixture',requestId:'fixture-work-save',fields:{title:'Review strategy',sourceKey:'test:work',category:'meeting'}};
+  const saved=await h.rpc('tools/call',{name:'saveWorkTask',arguments:args},s.token);
+  assert.equal(saved.body.result.structuredContent.created,true);assert.equal(h.writes,1);
+  const replay=await h.rpc('tools/call',{name:'saveWorkTask',arguments:args},s.token);
+  assert.equal(replay.body.result.structuredContent.replayed,true);assert.equal(h.writes,1);
+  assert.equal(decode({mapValue:{fields:h.docs.get('workspaces/ally-crm').fields}}).ally.lifeAdmin.items[0].title,'Private fixture');
+  assert.equal((await h.request('/brand/health',{method:'GET'})).status,404);
+});
+test('MAMA read-only connection cannot mutate work records',async()=>{
+ const h=harness(true),s=await login(h,'crm.records.read',true,true);
+ const result=await h.rpc('tools/call',{name:'saveWorkTask',arguments:{destination:'admin',requestId:'deny',fields:{title:'Denied',sourceKey:'deny'}}},s.token);
+ assert.equal(result.body.result.isError,true);assert.equal(h.writes,0);
 });
