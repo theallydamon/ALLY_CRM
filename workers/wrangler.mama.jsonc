@@ -1,0 +1,42 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ally-crm-chatgpt",
+  "main": "mama-worker.mjs",
+  "compatibility_date": "2026-10-07",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "FIREBASE_PROJECT": "ally-crm-cbdd1",
+    "FIREBASE_API_KEY": "AIzaSyBkjEWhqucPPFVCi5cnx_15LccgbI4B-pQ",
+    "PUBLIC_ORIGIN": "https://ally-crm-chatgpt.ally-ad8.workers.dev"
+  },
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "ally-crm-chatgpt-auth",
+      "database_id": "832a812c-4962-4934-84e1-88df53e73da4",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 0.1,
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    },
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  },
+  "triggers": {
+    "crons": [
+      "13 3 * * *"
+    ]
+  },
+  "account_id": "ad8a6d1bfe0c4fb9001b7fb5b0811ba0"
+}
