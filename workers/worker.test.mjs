@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { createHandler } from './worker.mjs';
 import { decode, encode, verifyIdentity, Workspace } from './firebase.mjs';
 import { Store, sha256, seal, unseal } from './store.mjs';
@@ -78,7 +79,7 @@ async function login(h,scope='crm.records.read crm.records.write offline_access'
   const exchange={grant_type:'authorization_code',client_id:client.client_id,client_secret:client.client_secret,redirect_uri:CALLBACK,code:redirect.searchParams.get('code'),code_verifier:verifier,resource:BASE+'/mcp'};
   if (!exchangeNow) return {client,exchange,pendingId};
   const token=await h.request('/oauth/token',{body:exchange});assert.equal(token.status,200);
-  return {token:token.body.access_token,refresh:token.body.refresh_token,client,exchange,pendingId};
+  return {token:token.body.access_token,refresh:token.body.refresh_token,client,exchange,pendingId,authorizationHtml:authorization.body,authorizationHeaders:authorization.headers};
 }
 const saveArgs=(requestId='request1',sourceKey='chat:courier')=>({board:'lifeAdmin',requestId,fields:{title:'Call courier',sourceKey}});
 test('missing server key fails before Google calls and health reports incomplete setup',async()=>{
@@ -210,4 +211,38 @@ test('MAMA connection renews beyond 90 days and remains revocable',async()=>{
     assert.equal((await h.rpc('tools/list',{},renewed.body.access_token)).status,401);
     assert.equal((await h.request('/oauth/token',{body:{...input,refresh_token:renewed.body.refresh_token}})).body.error,'invalid_grant');
   } finally {Date.now=originalNow;}
+});
+test('MAMA Google ID-token callback preserves Firebase approval and rejects wrong accounts',async()=>{
+  const h=harness(true),s=await login(h,undefined,true,true);
+  const source=s.authorizationHtml.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(source);assert.match(s.authorizationHtml,/https:\/\/accounts.google.com\/gsi\/client/);
+  const policy=s.authorizationHeaders.get('content-security-policy');
+  assert.match(policy,/https:\/\/accounts.google.com\/gsi\/style/);assert.match(policy,/frame-ancestors 'none'/);
+  assert.equal(s.authorizationHeaders.get('referrer-policy'),'strict-origin-when-cross-origin');
+  const elements=new Map(['google-signin','error','status'].map(id=>[id,{textContent:''}]));
+  const approvals=[],redirects=[];let callback,email='ally@mama.co.za',signOuts=0;
+  const browserAuth={
+    async setPersistence(value){assert.equal(value,'NONE');},
+    async signInWithCredential(value){assert.equal(value.idToken,'fixture-google-id-token');return {user:{email,refreshToken:'fixture-firebase-refresh',async getIdToken(){return 'fixture-firebase-id-token';}}};},
+    async signOut(){signOuts++;}
+  };
+  const firebase={initializeApp(config){assert.equal(config.apiKey,'fixture-browser-key');},auth:()=>browserAuth};
+  firebase.auth.Auth={Persistence:{NONE:'NONE'}};
+  firebase.auth.GoogleAuthProvider={credential:idToken=>({idToken})};
+  const google={accounts:{id:{
+    initialize(options){assert.equal(options.client_id,'139362174943-bg2h6vu4tgt6is8tu0ca415nea741fn3.apps.googleusercontent.com');callback=options.callback;},
+    renderButton(element){assert.equal(element,elements.get('google-signin'));}
+  }}};
+  runInNewContext(source,{firebase,google,document:{getElementById:id=>elements.get(id)},location:{assign:url=>redirects.push(url)},fetch:async(url,init)=>{approvals.push({url,body:JSON.parse(init.body)});return {ok:true,async json(){return {redirect:CALLBACK};}};}});
+  await callback({credential:'fixture-google-id-token'});
+  assert.equal(approvals.length,1);assert.equal(approvals[0].url,BASE+'/oauth/approve');
+  assert.equal(approvals[0].body.pendingId,s.pendingId);assert.equal(approvals[0].body.idToken,'fixture-firebase-id-token');assert.equal(approvals[0].body.refreshToken,'fixture-firebase-refresh');
+  assert.equal(redirects[0],CALLBACK);assert.equal(elements.get('error').textContent,'');
+  email='theallydamon@gmail.com';await callback({credential:'fixture-google-id-token'});
+  assert.equal(approvals.length,1);assert.match(elements.get('error').textContent,/choose ally@mama.co.za/);
+  await callback({});assert.equal(approvals.length,1);assert.match(elements.get('error').textContent,/did not return/);
+  assert.equal(signOuts,3);assert.equal(h.writes,0);
+  const personal=await login(harness());
+  assert.match(personal.authorizationHtml,/signInWithPopup/);assert.doesNotMatch(personal.authorizationHtml,/accounts.google.com\/gsi\/client/);
+  assert.equal(personal.authorizationHeaders.get('referrer-policy'),'no-referrer');
 });

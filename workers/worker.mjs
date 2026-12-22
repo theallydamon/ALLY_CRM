@@ -35,9 +35,58 @@ async function issue(store, actor) {
   await store.putTokens(access, refresh, actor, actor.expiresAt);
   return { access_token: access, refresh_token: refresh, token_type: 'Bearer', expires_in: 3600, scope: actor.scope };
 }
+function workLoginHtml(base, pendingId, config, permissions, nonce) {
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect ALLY CRM</title>
+<style nonce="${nonce}">body{font:16px system-ui;max-width:520px;margin:12vh auto;padding:24px}#error{color:#b42318}#status{color:#555}</style></head><body>
+<h1>Connect ALLY CRM</h1><p>Your assistant may ${permissions}. No deletion is available.</p>
+<p>Restricted to Ally’s MAMA account; no personal ERP boards are available.</p>
+<p>This stores an encrypted Firebase sign-in credential in your Cloudflare account using your existing permissions. This connection stays active until you disconnect it or Google revokes access.</p>
+<div id="google-signin"></div><p id="status" role="status"></p><p id="error" role="alert"></p>
+<noscript>Enable JavaScript to connect your MAMA account.</noscript>
+<script src="https://www.gstatic.com/firebasejs/12.15.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.15.0/firebase-auth-compat.js"></script>
+<script src="https://accounts.google.com/gsi/client"></script>
+<script nonce="${nonce}">
+firebase.initializeApp(${config});
+const auth = firebase.auth();
+let approving = false;
+async function onGoogleCredential(response) {
+  if (approving) return;
+  approving = true;
+  const errorElement = document.getElementById('error');
+  const statusElement = document.getElementById('status');
+  errorElement.textContent = '';
+  statusElement.textContent = 'Checking your MAMA account…';
+  try {
+    if (!response || typeof response.credential !== 'string' || !response.credential) throw new Error('Google did not return a sign-in credential. Please try again.');
+    await auth.setPersistence(firebase.auth.Auth.Persistence.NONE);
+    const result = await auth.signInWithCredential(firebase.auth.GoogleAuthProvider.credential(response.credential));
+    if (String(result.user.email || '').toLowerCase() !== 'ally@mama.co.za') throw new Error('Please choose ally@mama.co.za to connect your work ERP.');
+    const approval = await fetch(${JSON.stringify(base + '/oauth/approve')}, {
+      method: 'POST', headers: {'content-type': 'application/json'},
+      body: JSON.stringify({pendingId: ${JSON.stringify(pendingId)}, idToken: await result.user.getIdToken(), refreshToken: result.user.refreshToken})
+    });
+    const data = await approval.json();
+    if (!approval.ok) throw new Error(data.error || 'Connection failed. Please try again.');
+    location.assign(data.redirect);
+  } catch (error) {
+    errorElement.textContent = error.message || 'Connection failed. Please try again.';
+  } finally {
+    await auth.signOut().catch(() => {});
+    statusElement.textContent = '';
+    approving = false;
+  }
+}
+try {
+  google.accounts.id.initialize({client_id: '139362174943-bg2h6vu4tgt6is8tu0ca415nea741fn3.apps.googleusercontent.com', callback: onGoogleCredential, auto_select: false, login_hint: 'ally@mama.co.za', ux_mode: 'popup'});
+  google.accounts.id.renderButton(document.getElementById('google-signin'), {type: 'standard', theme: 'outline', size: 'large', text: 'continue_with', width: 320});
+} catch (_) { document.getElementById('error').textContent = 'Google sign-in could not load. Please refresh this connection page.'; }
+</script></body></html>`;
+}
 function loginHtml(base, pendingId, scope, env, nonce, workOnly) {
   const config = JSON.stringify({ apiKey: env.FIREBASE_API_KEY, authDomain: 'ally-crm-cbdd1.firebaseapp.com', projectId: env.FIREBASE_PROJECT, appId: '1:139362174943:web:ea4df75838f6dfcf80a66a' }).replaceAll('<', '\\u003c');
   const permissions = [hasScope({scope},'crm.records.read') && (workOnly?'read MAMA creator and work records':'read CRM records'),hasScope({scope},'crm.records.write') && (workOnly?'create and update MAMA work tasks':'create and update CRM records')].filter(Boolean).join('; ');
+  if (workOnly) return workLoginHtml(base, pendingId, config, permissions, nonce);
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect ALLY CRM</title><style nonce="${nonce}">body{font:16px system-ui;max-width:520px;margin:12vh auto;padding:24px}button{padding:14px;border:0;border-radius:12px;background:#202124;color:white}#error{color:#b42318}</style></head><body><h1>Connect ALLY CRM</h1><p>Your assistant may ${permissions || 'connect to the CRM'}. No deletion is available.</p>${workOnly?'<p>Restricted to Ally’s MAMA account; no personal ERP boards are available.</p>':''}<p>This stores an encrypted Firebase sign-in credential in your Cloudflare account to access your CRM using your existing account permissions. ${workOnly ? "This connection stays active until you disconnect it or Google revokes access." : "This connection expires after 90 days."} You can revoke it using the disconnect instructions.</p><button id="connect">Connect with Google</button><p id="error"></p><script src="https://www.gstatic.com/firebasejs/12.15.0/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/12.15.0/firebase-auth-compat.js"></script><script nonce="${nonce}">firebase.initializeApp(${config});document.getElementById('connect').onclick=async()=>{const el=document.getElementById('error');el.textContent='';try{await firebase.auth().setPersistence(firebase.auth.Auth.Persistence.NONE);const result=await firebase.auth().signInWithPopup(new firebase.auth.GoogleAuthProvider());const response=await fetch(${JSON.stringify(base+'/oauth/approve')},{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({pendingId:${JSON.stringify(pendingId)},idToken:await result.user.getIdToken(),refreshToken:result.user.refreshToken})});const data=await response.json();if(!response.ok)throw new Error(data.error||'Connection failed');location.href=data.redirect;}catch(e){el.textContent=e.message||'Connection failed';}};</script></body></html>`;
 }
 export function createHandler(fetcher = (input, init) => fetch(input, init), { workOnly = false } = {}) {
@@ -52,7 +101,7 @@ export function createHandler(fetcher = (input, init) => fetch(input, init), { w
       const base = origin(env), resource = base + '/mcp', method = request.method;
       if (path.startsWith('/brand/')) return workOnly?failure('not_found',404):handleBrand(request, env, fetcher);
       if (path.startsWith('/drive/')) return workOnly?failure('not_found',404):handleDrive(request, env, fetcher);
-      if (method === 'GET' && path === '/health') return json({ ok: true, service: workOnly?'ALLY CRM MAMA connector':'ALLY CRM Workers connector', version: workOnly?'3.1.0':'3.0.0', configured: Boolean(env.AUTH_DB && env.CONNECTION_KEY && env.FIREBASE_SERVER_API_KEY), serverAuthConfigured: Boolean(env.FIREBASE_SERVER_API_KEY), crmVerified: false });
+      if (method === 'GET' && path === '/health') return json({ ok: true, service: workOnly?'ALLY CRM MAMA connector':'ALLY CRM Workers connector', version: workOnly?'3.2.0':'3.0.0', configured: Boolean(env.AUTH_DB && env.CONNECTION_KEY && env.FIREBASE_SERVER_API_KEY), serverAuthConfigured: Boolean(env.FIREBASE_SERVER_API_KEY), crmVerified: false });
       if (method === 'GET' && ['/.well-known/oauth-protected-resource','/.well-known/oauth-protected-resource/mcp'].includes(path)) return json({ resource, authorization_servers: [base], scopes_supported: SCOPES });
       if (method === 'GET' && ['/.well-known/oauth-authorization-server','/.well-known/openid-configuration'].includes(path)) return json({ issuer: base, authorization_response_iss_parameter_supported: true, authorization_endpoint: base + '/oauth/authorize', token_endpoint: base + '/oauth/token', registration_endpoint: base + '/oauth/register', revocation_endpoint: base + '/oauth/revoke', revocation_endpoint_auth_methods_supported: ['client_secret_post'], response_types_supported: ['code'], grant_types_supported: ['authorization_code','refresh_token'], code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['client_secret_post'], scopes_supported: SCOPES });
       if (path === '/mcp' && method === 'GET') return new Response(null,{status:405,headers:{allow:'POST'}});
@@ -83,7 +132,7 @@ export function createHandler(fetcher = (input, init) => fetch(input, init), { w
         if (!scope.split(' ').some(s=>s==='crm.records.read'||s==='crm.records.write')) return redirectError('invalid_scope');
         const pendingId = randomToken(24), nonce = randomToken(16);
         await store.put('pending:'+pendingId,{clientId:q.client_id,redirectUri:q.redirect_uri,state:q.state||'',challenge:q.code_challenge,scope,resource},Date.now()+CODE_TTL);
-        return new Response(loginHtml(base,pendingId,scope,env,nonce,workOnly),{headers:{'content-type':'text/html;charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff','content-security-policy':`default-src 'none'; script-src 'nonce-${nonce}' https://www.gstatic.com https://apis.google.com; style-src 'nonce-${nonce}'; frame-src https://ally-crm-cbdd1.firebaseapp.com https://accounts.google.com; connect-src 'self' https://*.googleapis.com https://ally-crm-cbdd1.firebaseapp.com; img-src 'self' https://*.googleusercontent.com; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`}});
+        return new Response(loginHtml(base,pendingId,scope,env,nonce,workOnly),{headers:{'content-type':'text/html;charset=utf-8','cache-control':'no-store','referrer-policy':workOnly?'strict-origin-when-cross-origin':'no-referrer','x-content-type-options':'nosniff','content-security-policy':`default-src 'none'; script-src 'nonce-${nonce}' https://www.gstatic.com https://apis.google.com${workOnly?' https://accounts.google.com/gsi/client':''}; style-src 'nonce-${nonce}'${workOnly?' https://accounts.google.com/gsi/style':''}; frame-src https://ally-crm-cbdd1.firebaseapp.com https://accounts.google.com; connect-src 'self' https://*.googleapis.com https://ally-crm-cbdd1.firebaseapp.com${workOnly?' https://accounts.google.com/gsi/':''}; img-src 'self' https://*.googleusercontent.com; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`}});
       }
       if (method === 'POST' && path === '/oauth/approve') {
         const input = await body(request), key = 'pending:'+String(input.pendingId || ''), pending = await store.get(key);
@@ -135,7 +184,7 @@ export function createHandler(fetcher = (input, init) => fetch(input, init), { w
         if (!input || input.jsonrpc !== '2.0' || typeof input.method !== 'string' || Array.isArray(input)) return failure('Invalid JSON-RPC request.');
         if (input.method==='notifications/initialized') return new Response(null,{status:202});
         const envelope={jsonrpc:'2.0',id:input.id ?? null};
-        if(input.method==='initialize') return json({...envelope,result:{protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:workOnly?'ALLY CRM MAMA':'ALLY CRM',version:workOnly?'3.1.0':'3.0.0'}}});
+        if(input.method==='initialize') return json({...envelope,result:{protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:workOnly?'ALLY CRM MAMA':'ALLY CRM',version:workOnly?'3.2.0':'3.0.0'}}});
         if(input.method==='ping') return json({...envelope,result:{}});
         if(input.method==='tools/list') return json({...envelope,result:{tools:definitions.filter(tool=>hasScope(actor,neededScope(tool.name))).map(tool=>({...tool,securitySchemes:[{type:'oauth2',scopes:[neededScope(tool.name)]}]}))}});
         if(input.method==='tools/call' && definitions.some(tool=>tool.name===input.params?.name)) {
