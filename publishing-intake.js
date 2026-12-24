@@ -30,7 +30,8 @@ function validate(input, file, today=localDate()){
   if(kind==="fresh"&&!String(input.skitId||"").trim())throw Error("Select the existing CRM script for this fresh skit.");
   const originalUrl=String(input.originalUrl||"").trim();
   if(kind==="regular"&&!/^https:\/\/www\.instagram\.com\/reel\/[A-Za-z0-9_-]+\/?$/.test(originalUrl))throw Error("Enter the original Instagram Reel link for a repost.");
-  if(!file||!(/\.mp4$/i.test(file.name))||!file.size||file.size>100000000)throw Error("Choose a clean MP4 up to 100 MB.");
+  if(!file||!(/\.mp4$/i.test(file.name))||!file.size)throw Error("Choose a nonempty MP4 master.");
+  if(file.size>300000000)throw Error("This master exceeds Instagram’s 300 MB Buffer limit. Keep the original; do not downgrade automatically.");
   if(!input.confirmed)throw Error("Confirm you own or have rights to this video on all four platforms.");
   const fullCaption=caption+"\n-\n-\n-\n-\n-\n-\n"+title+(kind==="regular"?" (rep)":"");
   const dueAt=new Date(date+"T18:00:00+02:00").toISOString();
