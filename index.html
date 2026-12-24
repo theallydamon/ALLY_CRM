@@ -1962,6 +1962,7 @@ function useSkitRegistry(crmUser, ally, enabled = true) {
   const [state, setState] = useState("off");
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
+  const [retryRequest, setRetryRequest] = useState(0);
 
   useEffect(() => {
     return googleTokenManager.subscribe(() => {
@@ -2015,13 +2016,29 @@ function useSkitRegistry(crmUser, ally, enabled = true) {
     if (!response.ok) {
       let detail = "";
       try { const body = await response.json(); detail = body && body.error && body.error.message ? `, ${body.error.message}` : ""; } catch (e) {}
-      throw new Error(`Google Sheets returned ${response.status}${detail}`);
+      const error = new Error(`Google Sheets returned ${response.status}${detail}`);
+      error.status = response.status;
+      throw error;
     }
     return response.json();
   }, []);
 
+  // Retry quota-rejected reads only, with bounded exponential backoff. Never replay writes.
+  const readRegistry = useCallback(async (path) => {
+    for (let attempt = 0; ; attempt++) {
+      try { return await sheetFetch(path); }
+      catch (e) {
+        if (e.status !== 429 || attempt >= 6) throw e;
+        const token = googleTokenManager.getToken();
+        await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt + Math.random() * 1000));
+        if (!token || googleTokenManager.getToken() !== token) throw e;
+      }
+    }
+  }, [sheetFetch]);
+
   const ensureRegistry = useCallback(async () => {
-    const meta = await sheetFetch("?fields=sheets.properties(sheetId,title)");
+    const metaPath = "?fields=sheets.properties(sheetId,title,gridProperties)";
+    const meta = await readRegistry(metaPath);
     const existing = new Map((meta.sheets || []).map((sheet) => [sheet.properties.title, sheet.properties.sheetId]));
     const requests = [];
     if (existing.has("Sheet1") && !existing.has("Ideas")) requests.push({ updateSheetProperties: { properties: { sheetId: existing.get("Sheet1"), title: "Ideas" }, fields: "title" } });
@@ -2032,23 +2049,36 @@ function useSkitRegistry(crmUser, ally, enabled = true) {
     SKIT_TABS.forEach((tab) => { headers[`'${tab}'!A1:G4`] = [[`Ally Damon Skit Registry | ${tab}`], [`One permanent skit ID. This is the CRM's current ${tab} column.`], [], ["Skit ID", "Title", "Full Script", "Created At", "Last Updated", "Source", "Notes"]]; });
     headers[`'${BRANDED_SKIT_TAB}'!A1:W4`] = [[`Ally Damon Skit Registry | ${BRANDED_SKIT_TAB}`], ["CRM creative deliverables. A:I synced from Content > Brand Deals; J:W annotation fields retained by Skit ID."], [], BRANDED_SKIT_HEADERS];
     await sheetFetch("values:batchUpdate", { method: "POST", body: JSON.stringify({ valueInputOption: "RAW", data: Object.entries(headers).map(([range, values]) => ({ range, values })) }) });
-  }, [sheetFetch]);
+    return requests.length ? readRegistry(metaPath) : meta;
+  }, [sheetFetch, readRegistry]);
 
-  const writeCurrentTabs = useCallback(async (items, brandedItems, updatedAt) => {
-    const meta = await sheetFetch("?fields=sheets.properties(sheetId,title,gridProperties)");
+  const writeCurrentTabs = useCallback(async (items, brandedItems, updatedAt, meta) => {
     const sheetMap = new Map((meta.sheets || []).map((sheet) => [sheet.properties.title, sheet.properties]));
     const grouped = Object.fromEntries(SKIT_TABS.map((tab) => [tab, []]));
     (items || []).forEach((item) => grouped[skitTab(item.status)].push(item));
     // Posted H:S is calculated from Instagram reel links keyed by permanent Skit ID.
     // The CRM owns only A:G on Posted. Preserve any annotations on other stages.
     const savedRegularById = new Map();
-    await Promise.all(SKIT_TABS.filter((tab) => tab !== "Posted").map(async (tab) => {
+    // One multi-range read preserves annotations across all stages and branded rows.
+    const annotationTabs = [...SKIT_TABS.filter((tab) => tab !== "Posted"), BRANDED_SKIT_TAB];
+    const ranges = new URLSearchParams({ fields: "sheets(properties(title),data(rowData(values(userEnteredValue,note))))" });
+    const requestedTabs = [];
+    annotationTabs.forEach((tab) => {
       const prop = sheetMap.get(tab);
       if (!prop) throw new Error(`Missing ${tab} tab in the skit registry.`);
       const rowCount = (prop.gridProperties && prop.gridProperties.rowCount) || 1000;
-      if (rowCount <= 4) return;
-      const saved = await sheetFetch(`?ranges=${encodeURIComponent(`'${tab}'!A5:S${rowCount}`)}&fields=sheets(data(rowData(values(userEnteredValue,note))))`);
-      const rows = (((saved.sheets || [])[0] || {}).data || []).flatMap((data) => data.rowData || []);
+      if (rowCount > 4) {
+        ranges.append("ranges", `'${tab}'!A5:${tab === BRANDED_SKIT_TAB ? "W" : "S"}${rowCount}`);
+        requestedTabs.push(tab);
+      }
+    });
+    const saved = ranges.has("ranges") ? await readRegistry("?" + ranges.toString()) : { sheets: [] };
+    const savedByTab = new Map((saved.sheets || []).map((sheet) => [sheet.properties.title, (sheet.data || []).flatMap((data) => data.rowData || [])]));
+    requestedTabs.forEach((tab) => {
+      if (!savedByTab.has(tab)) throw new Error(`Missing annotation data for ${tab}; registry not overwritten.`);
+    });
+    SKIT_TABS.filter((tab) => tab !== "Posted").forEach((tab) => {
+      const rows = savedByTab.get(tab) || [];
       rows.forEach((row) => {
         const values = row.values || [];
         const id = values[0]?.userEnteredValue?.stringValue;
@@ -2056,7 +2086,7 @@ function useSkitRegistry(crmUser, ally, enabled = true) {
         if (savedRegularById.has(id)) throw new Error(`Duplicate skit ID ${id} in registry stage tabs.`);
         savedRegularById.set(id, values.slice(7, 19));
       });
-    }));
+    });
     const requests = [];
     SKIT_TABS.forEach((tab) => {
       const prop = sheetMap.get(tab);
@@ -2079,15 +2109,14 @@ function useSkitRegistry(crmUser, ally, enabled = true) {
     const brandProp = sheetMap.get(BRANDED_SKIT_TAB);
     if (!brandProp) throw new Error(`Missing ${BRANDED_SKIT_TAB} tab in the skit registry.`);
     const brandRowCount = brandProp.gridProperties.rowCount;
-    const saved = await sheetFetch(`?ranges=${encodeURIComponent(`'${BRANDED_SKIT_TAB}'!A5:W${brandRowCount}`)}&fields=sheets(data(rowData(values(userEnteredValue,note))))`);
-    const savedRows = (((saved.sheets || [])[0] || {}).data || []).flatMap((data) => data.rowData || []);
+    const savedRows = savedByTab.get(BRANDED_SKIT_TAB) || [];
     const brandRows = brandedSkitRows(brandedItems, savedRows, updatedAt);
     const requiredRows = Math.max(brandRowCount, brandRows.length + 4);
     if (requiredRows > brandRowCount) requests.push({ appendDimension: { sheetId: brandProp.sheetId, dimension: "ROWS", length: requiredRows - brandRowCount } });
     requests.push({ repeatCell: { range: { sheetId: brandProp.sheetId, startRowIndex: 4, endRowIndex: requiredRows, startColumnIndex: 0, endColumnIndex: BRANDED_SKIT_HEADERS.length }, cell: {}, fields: "userEnteredValue,note" } });
     if (brandRows.length) requests.push({ updateCells: { start: { sheetId: brandProp.sheetId, rowIndex: 4, columnIndex: 0 }, rows: brandRows, fields: "userEnteredValue,note" } });
     await sheetFetch(":batchUpdate", { method: "POST", body: JSON.stringify({ requests }) });
-  }, [sheetFetch]);
+  }, [sheetFetch, readRegistry]);
 
   const syncItems = useCallback(async (items, brandedItems) => {
     const current = new Map([
@@ -2095,12 +2124,12 @@ function useSkitRegistry(crmUser, ally, enabled = true) {
       ...(brandedItems || []).map((item) => [`brandContent:${item.id}`, { ...skitSnapshot(item), pipeline: "Brand Content", notes: item.notes || "", links: item.links || [], link: item.link || "", sourceUrl: item.sourceUrl || "" }]),
     ]);
     const previous = previousRef.current;
-    if (previous && state === "synced" && JSON.stringify([...previous]) === JSON.stringify([...current])) return;
+    if (previous && JSON.stringify([...previous]) === JSON.stringify([...current])) return;
     setState("syncing");
     try {
-      await ensureRegistry();
+      const meta = await ensureRegistry();
       const now = new Date().toISOString();
-      await writeCurrentTabs(items, brandedItems, now);
+      await writeCurrentTabs(items, brandedItems, now, meta);
       previousRef.current = current;
       setState("synced"); setError("");
     } catch (e) {
@@ -2108,13 +2137,14 @@ function useSkitRegistry(crmUser, ally, enabled = true) {
       setState("error");
       setError(`The skit registry did not save, ${e.message || "unknown Google Sheets error"}. Your ERP data is still safe in Firebase.`);
     }
-  }, [ensureRegistry, writeCurrentTabs, state]);
+  }, [ensureRegistry, writeCurrentTabs]);
 
   const connect = useCallback((silent = true) => {
     if (!enabled || !crmUser || !ready) return;
     previousRef.current = null;
     setError("");
     setState("connecting");
+    setRetryRequest((request) => request + 1);
     googleTokenManager.requestToken(silent, silent ? "" : "consent", ALL_FEATURE_SCOPES, crmUser && crmUser.email);
   }, [enabled, crmUser, ready]);
 
@@ -2122,7 +2152,7 @@ function useSkitRegistry(crmUser, ally, enabled = true) {
     if (!enabled || !tokenValid || !ally) return;
     const id = setTimeout(() => { queueRef.current = queueRef.current.then(() => syncItems((ally.content || {}).items || [], (ally.brandContent || {}).items || [])); }, 650);
     return () => clearTimeout(id);
-  }, [enabled, ally, tokenValid, syncItems]);
+  }, [enabled, ally, tokenValid, syncItems, retryRequest]);
 
   return { state: enabled && tokenValid ? (state === "off" ? "connecting" : state) : "off", error: enabled ? error : "", connect, sheetFetch, active: enabled && tokenValid, ready: enabled && ready };
 }
