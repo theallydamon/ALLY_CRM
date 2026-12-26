@@ -42,14 +42,38 @@ function validate(input, file, today=localDate()){
 let sessionAuthorization=null, pendingAuthorization=null;
 let intakeEvidence={};
 function intakeHealth(){return {...intakeEvidence,valid:!!sessionToken()};}
-function sessionToken(){return sessionAuthorization&&Date.now()<sessionAuthorization.expiresAt?sessionAuthorization.token:null;}
+let persistentNeedsRefresh=false,persistentConnect=null;
+function ownerSignedIn(){return root.firebase?.auth?.().currentUser?.email?.toLowerCase()===EMAIL;}
+function temporaryToken(){return sessionAuthorization&&Date.now()<sessionAuthorization.expiresAt?sessionAuthorization.token:null;}
+function sessionToken(){if(root.TaskFiles&&!ownerSignedIn())return null;return temporaryToken()||(!persistentNeedsRefresh&&ownerSignedIn()?root.TaskFiles?.token(EMAIL):null)||null;}
+function invalidateToken(token){if(ownerSignedIn()&&root.TaskFiles?.token(EMAIL)===token){root.TaskFiles.invalidate(EMAIL,token);persistentNeedsRefresh=true;}if(temporaryToken()===token)forgetAuthorization();}
+async function authorize(clientId){
+  const remembered=sessionToken();if(remembered)return remembered;
+  // Existing encrypted, account-bound Drive credential; no new scopes or stored browser refresh token.
+  if(root.TaskFiles){
+    if(!ownerSignedIn())throw Error("Sign in with the personal creator account.");
+    if(persistentNeedsRefresh){await root.TaskFiles.restore(EMAIL,true);persistentNeedsRefresh=false;}
+    try{return await root.TaskFiles.ensure(EMAIL);}catch{throw Error("Connect Drive below once, then retry. If persistent access is unavailable, use a temporary session.");}
+  }
+  return authorizeTemporary(clientId);
+}
+async function connect(clientId){
+  if(!root.TaskFiles)return authorizeTemporary(clientId);
+  if(!ownerSignedIn())throw Error("Sign in with the personal creator account.");
+  if(persistentNeedsRefresh){await root.TaskFiles.restore(EMAIL,true);persistentNeedsRefresh=false;}
+  if(sessionToken()||root.TaskFiles.connected(EMAIL)||root.TaskFiles.isRestoring(EMAIL))return authorize(clientId);
+  if(persistentConnect)return persistentConnect;
+  const promise=root.TaskFiles.connect(EMAIL,clientId).then(()=>authorize(clientId)).finally(()=>{if(persistentConnect===promise)persistentConnect=null;});
+  persistentConnect=promise;return promise;
+}
 function forgetAuthorization(){
   sessionAuthorization=null;
   intakeEvidence={...intakeEvidence,disconnected:true};
   if(pendingAuthorization)pendingAuthorization.finish(Error("Google authorization was cleared. Reconnect and try again."));
 }
-function authorize(clientId){
-  const remembered=sessionToken();if(remembered)return Promise.resolve(remembered);
+function authorizeTemporary(clientId){
+  const remembered=temporaryToken();if(remembered)return Promise.resolve(remembered);
+  if(root.TaskFiles&&!ownerSignedIn())return Promise.reject(Error("Sign in with the personal creator account."));
   if(pendingAuthorization)return pendingAuthorization.promise;
   if(!root.google?.accounts?.oauth2)return Promise.reject(Error("Google authorization is not loaded. Refresh and try again."));
   let resolve,reject;
@@ -76,12 +100,12 @@ function authorize(clientId){
 }
 async function api(token,url,options={}){
   let response;try{response=await fetch(url,{...options,headers:{Authorization:"Bearer "+token,...options.headers}});}catch(e){intakeEvidence={...intakeEvidence,error:{status:0}};throw e;}
-  if(!response.ok){intakeEvidence={...intakeEvidence,error:{status:response.status}};if(response.status===401)forgetAuthorization();throw Error("Google Drive request failed ("+response.status+"). Reconnect or check the intake before retrying.");}
+  if(!response.ok){intakeEvidence={...intakeEvidence,error:{status:response.status}};if(response.status===401)invalidateToken(token);throw Error("Google Drive request failed ("+response.status+"). Reconnect or check the intake before retrying.");}
   return response.json();
 }
 async function assertIdentity(token){
   const result=await api(token,DRIVE+"/about?fields=user(emailAddress)");
-  if(result.user?.emailAddress?.toLowerCase()!==EMAIL){intakeEvidence={error:{status:403}};forgetAuthorization();throw Error("Connect the personal creator Google account, not the work account.");}
+  if(result.user?.emailAddress?.toLowerCase()!==EMAIL){intakeEvidence={error:{status:403}};invalidateToken(token);forgetAuthorization();throw Error("Connect the personal creator Google account, not the work account.");}
   intakeEvidence={...intakeEvidence,authenticatedAt:Date.now(),error:null,disconnected:false};
 }
 function secure(file){
@@ -118,7 +142,7 @@ async function uploadTrialVideo(token,name,file,onProgress){
   const start=await fetch(UPLOAD+"/files?uploadType=resumable&fields="+encodeURIComponent(fields),{
     method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json","X-Upload-Content-Type":"video/mp4","X-Upload-Content-Length":String(file.size)},
     body:JSON.stringify({name,mimeType:"video/mp4"})});
-  if(!start.ok){if(start.status===401)forgetAuthorization();throw Error("Private Drive upload could not start ("+start.status+").");}
+  if(!start.ok){if(start.status===401)invalidateToken(token);throw Error("Private Drive upload could not start ("+start.status+").");}
   const session=new URL(start.headers.get("Location")||"");
   if(session.origin!=="https://www.googleapis.com"||!session.pathname.startsWith("/upload/drive/v3/files")||session.username||session.password)throw Error("Drive returned an invalid upload session.");
   const chunkSize=8*1024*1024;
@@ -134,7 +158,7 @@ async function uploadTrialVideo(token,name,file,onProgress){
       response=await put("bytes */"+file.size,new Blob([]));
     }
     if(response.ok)return secure(await response.json());
-    if(response.status!==308){if(response.status===401)forgetAuthorization();throw Error("Private video upload stopped ("+response.status+"). Check Drive before retrying.");}
+    if(response.status!==308){if(response.status===401)invalidateToken(token);throw Error("Private video upload stopped ("+response.status+"). Check Drive before retrying.");}
     const range=response.headers.get("Range"),match=range?.match(/^bytes=0-(\d+)$/);
     const next=match?Number(match[1])+1:0;
     if(!Number.isSafeInteger(next)||next<offset||next>end||next>=file.size)throw Error("Drive returned an unexpected upload offset. Check Drive before retrying.");
@@ -263,15 +287,22 @@ function jobBase(job){
   return {id:job.id,date:job.date,dueAt:job.dueAt,title:job.title,caption:job.caption,skitId:job.skitId,sha256:job.sha256,
     platformIds:Object.fromEntries(platforms.map(p=>[p,job.platforms?.[p]?.postId||null]))};
 }
-function makeChange(job,action,input={},allJobs=[],now=Date.now()){
-  if(job.schema!==1||job.kind!=="fresh"||job.status!=="scheduled"||job.schedulingHold||!job.manifestId||!platforms.every(p=>job.platforms?.[p]?.status==="scheduled"&&job.platforms?.[p]?.postId&&Date.parse(job.platforms[p].dueAt)===Date.parse(job.dueAt)))throw Error("Only a fully confirmed, future fresh skit can be changed here.");
-  const run=nextProcessingTime(now), cutoff=run+4*3600000;
+function changeSupported(job,action){
+  return job?.kind==="fresh"||job?.kind==="regular"&&job.changeCapabilities?.schema===1&&Array.isArray(job.changeCapabilities.actions)&&job.changeCapabilities.actions.includes(action);
+}
+function canChange(job,action,now=Date.now()){
+  if(!["caption","reschedule","cancel"].includes(action)||!changeSupported(job,action))throw Error("This publishing workflow has not verified support for that change.");
+  if(job.schema!==1||job.status!=="scheduled"||job.schedulingHold||!job.manifestId||!platforms.every(p=>job.platforms?.[p]?.status==="scheduled"&&job.platforms?.[p]?.postId&&Date.parse(job.platforms[p].dueAt)===Date.parse(job.dueAt)))throw Error("Only fully confirmed future posts can be changed here.");
+  const run=nextProcessingTime(now),cutoff=run+4*3600000;
   if(!Number.isFinite(Date.parse(job.dueAt))||Date.parse(job.dueAt)<cutoff)throw Error("Too close to publication for a queued change. Contact Ally's publishing assistant or update the platforms directly.");
-  if(!["caption","reschedule","cancel"].includes(action))throw Error("Unsupported publishing change.");
+  return {run,cutoff};
+}
+function makeChange(job,action,input={},allJobs=[],now=Date.now()){
+  const {run,cutoff}=canChange(job,action,now);
   const desired={};
   if(action==="caption"){
     let body=String(input.caption||"").trim();
-    const title=String(job.title||"").trim(),suffix="\n-\n-\n-\n-\n-\n-\n"+title;
+    const title=String(job.title||"").trim(),suffix="\n-\n-\n-\n-\n-\n-\n"+title+(job.kind==="regular"?" (rep)":"");
     if(body.endsWith(suffix))body=body.slice(0,-suffix.length).trim();
     if(!body||body.length>1800)throw Error("Enter a caption (1,800 characters max).");
     desired.caption=body+suffix;
@@ -279,28 +310,50 @@ function makeChange(job,action,input={},allJobs=[],now=Date.now()){
   }
   if(action==="reschedule"){
     const date=String(input.date||""),d=new Date(date+"T12:00:00Z");
-    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(+d)||d.toISOString().slice(0,10)!==date||![1,4].includes(d.getUTCDay())||date===job.date)throw Error("Choose a different Monday or Thursday fresh slot.");
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(+d)||d.toISOString().slice(0,10)!==date||!(job.kind==="regular"?[0]:[1,4]).includes(d.getUTCDay())||date===job.date)throw Error(job.kind==="regular"?"Choose a different Sunday repost slot.":"Choose a different Monday or Thursday fresh slot.");
     if(allJobs.some(j=>j.id!==job.id&&j.date===date&&j.status!=="cancelled"))throw Error("That slot already has another publishing request.");
     desired.date=date;desired.dueAt=new Date(date+"T18:00:00+02:00").toISOString();
     if(Date.parse(desired.dueAt)<cutoff)throw Error("The new slot is too close to processing.");
   }
   return {schema:1,jobId:job.id,manifestId:job.manifestId,action,base:jobBase(job),desired,requestedAt:new Date(now).toISOString(),earliestProcessingAt:new Date(run).toISOString(),status:"requested"};
 }
+function changeOutcome(change,job){
+  const status=String(change?.status||"unknown");
+  if(status!=="applied")return {status,confirmed:false,label:status==="requested"?"Pending processing":status==="processing"?"Processing":status==="rejected"?"Rejected": ["blocked","uncertain","failed","partial"].includes(status)?"Needs review":status.replaceAll("_"," ")};
+  const same=job&&job.id===change.jobId&&job.manifestId===change.manifestId&&job.sha256===change.base?.sha256&&job.skitId===change.base?.skitId&&platforms.every(p=>job.platforms?.[p]?.postId===change.base?.platformIds?.[p]&&!!job.platforms?.[p]?.postId);
+  const scheduled=same&&job.status==="scheduled"&&platforms.every(p=>job.platforms[p].status==="scheduled"&&Date.parse(job.platforms[p].dueAt)===Date.parse(job.dueAt));
+  const match=change.action==="cancel"?same&&job.status==="cancelled"&&platforms.every(p=>job.platforms[p].status==="cancelled"):
+    change.action==="caption"?scheduled&&job.caption===change.desired?.caption&&job.date===change.base?.date&&Date.parse(job.dueAt)===Date.parse(change.base?.dueAt):
+    change.action==="reschedule"?scheduled&&job.date===change.desired?.date&&Date.parse(job.dueAt)===Date.parse(change.desired?.dueAt)&&job.caption===change.base?.caption:false;
+  return {status,confirmed:!!match,label:match?"Confirmed on all four platforms":"Applied reported · verification incomplete"};
+}
+function hasUnresolvedChange(job,changes){const rows=changes.filter(r=>r.jobId===job.id).sort((a,b)=>String(b.requestedAt).localeCompare(String(a.requestedAt)));if(rows.some(r=>!["applied","rejected"].includes(r.status)))return true;const latest=rows.find(r=>r.status==="applied");return !!latest&&!changeOutcome(latest,job).confirmed;}
+function jobsForSlot(jobs,changes,date){
+  return date?jobs.filter(j=>j.date===date||changes.some(c=>c.jobId===j.id&&c.base?.date===date)):jobs;
+}
 async function listChanges(token){
   await assertIdentity(token);
   const files=await find(token,"name contains "+literal(CHANGE_PREFIX));
   return Promise.all(files.filter(f=>f.name?.startsWith(CHANGE_PREFIX)&&f.mimeType==="application/json").map(async f=>{secure(f);return {...await api(token,DRIVE+"/files/"+encodeURIComponent(f.id)+"?alt=media"),changeFileId:f.id};}));
 }
+let changeSaving=false;
 async function requestChange(token,job,action,input){
   if(input?.confirmed!==true)throw Error("Confirm the exact change before submitting.");
-  await assertIdentity(token);
-  const jobs=await list(token),current=jobs.find(j=>j.manifestId===job.manifestId);
-  if(!current||JSON.stringify(jobBase(current))!==JSON.stringify(jobBase(job)))throw Error("The post has changed since your last refresh. Refresh and try again.");
-  const active=await listChanges(token);
-  if(active.some(r=>r.jobId===job.id&&!["applied","rejected"].includes(r.status)))throw Error("There is already an unresolved change request for this post.");
-  const change={...makeChange(current,action,input,jobs),id:crypto.randomUUID(),ownerConfirmed:true};
-  const file=await upload(token,CHANGE_PREFIX+change.jobId+" "+change.id+".json","application/json",new Blob([JSON.stringify(change)],{type:"application/json"}));
-  return {...change,changeFileId:file.id};
+  if(changeSaving)throw Error("Another publishing change is being saved.");
+  changeSaving=true;
+  const run=async()=>{
+    await assertIdentity(token);
+    const jobs=await list(token),current=jobs.find(j=>j.manifestId===job.manifestId);
+    if(!current||JSON.stringify(jobBase(current))!==JSON.stringify(jobBase(job)))throw Error("The post has changed since your last refresh. Refresh and try again.");
+    const active=await listChanges(token);
+    if(hasUnresolvedChange(current,active))throw Error("There is already an unresolved change request for this post.");
+    const change={...makeChange(current,action,input,jobs),id:crypto.randomUUID(),ownerConfirmed:true};
+    if(change.desired.date&&active.some(r=>r.jobId!==job.id&&!["applied","rejected"].includes(r.status)&&r.desired?.date===change.desired.date))throw Error("Another change request reserves the intended slot.");
+    let file;try{file=await upload(token,CHANGE_PREFIX+change.jobId+" "+change.id+".json","application/json",new Blob([JSON.stringify(change)],{type:"application/json"}));}
+    catch{throw Error("Change request not confirmed. Refresh Drive and inspect the existing request before retrying.");}
+    return {...change,changeFileId:file.id};
+  };
+  try{if(root.navigator?.locks?.request)return await root.navigator.locks.request("ally-main-change",{ifAvailable:true},lock=>{if(!lock)throw Error("Another publishing change is being saved in another tab.");return run();});return await run();}finally{changeSaving=false;}
 }
-root.AllyPublishingIntake={validate,authorize,assertIdentity,list,save,storeTrialMaster,listTrials,saveTrial,trialManifestName,sessionToken,forgetAuthorization,intakeHealth,EMAIL,makeChange,nextProcessingTime,listChanges,requestChange};
+root.AllyPublishingIntake={validate,authorize,connect,authorizeTemporary,assertIdentity,list,save,storeTrialMaster,listTrials,saveTrial,trialManifestName,sessionToken,forgetAuthorization,intakeHealth,EMAIL,makeChange,canChange,changeSupported,changeOutcome,hasUnresolvedChange,jobsForSlot,nextProcessingTime,listChanges,requestChange};
 })(typeof window!=="undefined"?window:globalThis);

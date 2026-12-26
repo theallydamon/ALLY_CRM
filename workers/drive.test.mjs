@@ -109,3 +109,11 @@ test('disconnect removes the stored grant; unconfigured deployments fail closed'
   delete h.env.DRIVE_CLIENT_SECRET;
   assert.equal((await h.request('/drive/connect', { body: { code: 'fixture-code' } })).status, 503);
 });
+test('explicit authenticated forced renewal bypasses cached access without a new grant', async () => {
+  const h = fixture(); await h.request('/drive/connect', { body: { code: 'fixture-code' } });
+  const renewed = await h.request('/drive/token', { body: { force: true } });
+  assert.equal(renewed.status, 200); assert.equal(renewed.body.access_token, 'access-renewed');
+  assert.equal(h.refreshCount, 1);
+  assert.equal((await h.request('/drive/token')).body.access_token, 'access-renewed');
+  assert.equal(h.refreshCount, 1);
+});
