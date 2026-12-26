@@ -55,3 +55,24 @@ test('server results only update the matching video identity and lock queued tri
  assert.deepEqual(T.applyServerStatus([item],[{...job,sourceSha256:'b'.repeat(64)}]),[item]);
  const posted=T.applyServerStatus([updated],[{...job,status:'posted',trialMediaId:'18000000000000001',trialUrl:'https://www.instagram.com/reel/example/',postedAt:'2026-12-10T15:30:00Z'}])[0];assert.equal(posted.status,'posted');assert.equal(posted.trialMediaId,'18000000000000001');
 });
+
+const slot={kind:'Trial Reel',status:'Planned – awaiting owner high-quality video',date:'2030-01-06',time:'18:30',code:'Example',url:'https://www.instagram.com/reel/Example/'};
+const uploadInput={skitId:'script-one',caption:'A caption',confirmed:true};
+const master={name:'master.mp4',type:'video/mp4',size:300000000};
+const prepare=(s=slot,i=uploadInput,f=master,items=[],jobs=[])=>T.prepareDirectUpload(s,i,f,scripts,items,jobs,Date.parse('2029-12-01T12:00:00Z'));
+test('prepares a private trial draft with the exact future SAST slot and 300 MB limit',()=>{
+  assert.deepEqual(prepare(),{skitId:'script-one',title:'Example script',originalUrl:slot.url,caption:'A caption',scheduledAt:'2030-01-06T16:30:00.000Z',bytes:300000000});
+  for(const file of [{...master,size:300000001},{...master,size:0},{...master,name:'clip.mov'},{...master,type:'text/plain'}])assert.throws(()=>prepare(slot,uploadInput,file),/MP4/);
+});
+test('direct-upload preparation fails closed for unsafe or already booked calendar slots',()=>{
+  for(const status of ['Queued – verified','Published – verified','Paused by owner – not queued','Missed – no publication','Uploaded – awaiting confirmation','Unknown'])assert.throws(()=>prepare({...slot,status}),/unqueued/);
+  for(const changes of [{planUnverified:true},{kind:'Regular repost'},{date:'2029-11-01'},{date:'2030-02-30'},{time:'25:00'},{url:'https://example.com/reel/Example/'}])assert.throws(()=>prepare({...slot,...changes}));
+  assert.throws(()=>prepare(slot,{...uploadInput,skitId:'missing'}),/posted skit/);
+  assert.throws(()=>prepare(slot,{...uploadInput,confirmed:false}),/Confirm/);
+  assert.throws(()=>prepare(slot,{...uploadInput,caption:'x'.repeat(2201)}),/caption/);
+});
+test('direct-upload preparation rejects matching existing trials and publisher jobs',()=>{
+  assert.throws(()=>prepare(slot,uploadInput,master,[{skitId:'script-one'}]),/duplicate/);
+  assert.throws(()=>prepare(slot,uploadInput,master,[],[{originalUrl:'https://instagram.com/reel/Example'}]),/duplicate/);
+  assert.throws(()=>prepare(slot,uploadInput,master,[],[{scheduledAt:'2030-01-06T16:30:00Z'}]),/duplicate/);
+});

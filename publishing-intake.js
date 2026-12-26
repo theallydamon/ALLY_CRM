@@ -105,20 +105,37 @@ async function upload(token,name,mime,blob){
   const created=await api(token,UPLOAD+"/files?uploadType=multipart&fields="+encodeURIComponent(fields),{method:"POST",body,headers:{"Content-Type":body.type}});
   return secure(created);
 }
-async function save(token,input,file,onProgress=()=>{}){
-  const arrangement=validate(input,file);
-  await assertIdentity(token);
-  onProgress("Checking existing requests…");
-  const existing=await list(token);
-  if(existing.some(j=>j.date===arrangement.date&&j.status!=="cancelled"))throw Error("A publishing request already exists on this date. Check its status before retrying.");
-  const sha256=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await file.arrayBuffer())),b=>b.toString(16).padStart(2,"0")).join("");
-  if(existing.some(j=>j.sha256===sha256&&!(["cancelled","published"].includes(j.status))))throw Error("This exact video already has a publishing request. Check its status.");
+// Common private master storage, with the same ownership and checksum verification.
+async function storeMaster(token,file,sha256,onProgress){
   const name="Ally Publishing Master "+sha256+".mp4";
   onProgress("Uploading private master…");
   const matches=await find(token,"name = "+literal(name));
   if(matches.length>1)throw Error("Multiple matching masters found. Check Drive before retrying.");
   const master=matches.length?secure(matches[0]):await upload(token,name,"video/mp4",file);
   if(Number(master.size)!==file.size||master.sha256Checksum!==sha256)throw Error("Master checksum or size did not match. No publishing request created.");
+  return master;
+}
+async function masterChecksum(file){
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await file.arrayBuffer())),b=>b.toString(16).padStart(2,"0")).join("");
+}
+// Trial intake will use this only once the owner-private publisher's registration
+// contract has been confirmed. This does not write an Ally Publishing Job manifest.
+async function storeTrialMaster(token,file,onProgress=()=>{}){
+  if(!file||!(/\.mp4$/i.test(file.name))||!Number.isSafeInteger(file.size)||file.size<1||file.size>300000000||(file.type&&file.type!=="video/mp4"))throw Error("Choose a nonempty MP4 master up to 300 MB.");
+  await assertIdentity(token);
+  const sha256=await masterChecksum(file);
+  const master=await storeMaster(token,file,sha256,onProgress);
+  return {driveFileId:master.id,sourceSha256:sha256,bytes:file.size};
+}
+async function save(token,input,file,onProgress=()=>{}){
+  const arrangement=validate(input,file);
+  await assertIdentity(token);
+  onProgress("Checking existing requests…");
+  const existing=await list(token);
+  if(existing.some(j=>j.date===arrangement.date&&j.status!=="cancelled"))throw Error("A publishing request already exists on this date. Check its status before retrying.");
+  const sha256=await masterChecksum(file);
+  if(existing.some(j=>j.sha256===sha256&&!(["cancelled","published"].includes(j.status))))throw Error("This exact video already has a publishing request. Check its status.");
+  const master=await storeMaster(token,file,sha256,onProgress);
   const job={schema:1,id:"main-"+arrangement.date+"-"+sha256.slice(0,16),...arrangement,sha256,bytes:file.size,driveFileId:master.id,
     createdAt:new Date().toISOString(),status:"awaiting_review",platforms:Object.fromEntries(platforms.map(p=>[p,{status:p==="facebook"?"native_pending":"pending",postId:null}]))};
   onProgress("Saving publishing request…");
@@ -175,5 +192,5 @@ async function requestChange(token,job,action,input){
   const file=await upload(token,CHANGE_PREFIX+change.jobId+" "+change.id+".json","application/json",new Blob([JSON.stringify(change)],{type:"application/json"}));
   return {...change,changeFileId:file.id};
 }
-root.AllyPublishingIntake={validate,authorize,assertIdentity,list,save,sessionToken,forgetAuthorization,EMAIL,makeChange,nextProcessingTime,listChanges,requestChange};
+root.AllyPublishingIntake={validate,authorize,assertIdentity,list,save,storeTrialMaster,sessionToken,forgetAuthorization,EMAIL,makeChange,nextProcessingTime,listChanges,requestChange};
 })(typeof window!=="undefined"?window:globalThis);
