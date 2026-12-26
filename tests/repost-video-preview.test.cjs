@@ -118,3 +118,16 @@ test('calendar dialog receives durable trial sources, renders a private Drive em
  assert.match(html,/kind==="regular"\?footageSource:null/);
  assert.match(html,/originalUrl:j\.originalUrl,sha256:j\.sha256,bytes:j\.bytes/);
 });
+
+
+test('planned hit repost can override retained footage and submit a new MP4 without Drive access to the old file',()=>{
+ const html=readFileSync(require.resolve('../index.html'),'utf8');
+ assert.match(html,/const footageSource=preferNewUpload\?null:retainedSource/);
+ assert.match(html,/Upload my own MP4 instead/);
+ assert.match(html,/onClick=\{chooseNewUpload\}/);
+ assert.match(html,/if\(kind==="regular"&&file\)setPreferNewUpload\(true\)/);
+ assert.match(html,/kind==="regular"\?footageSource:null/);
+ assert.match(html,/required disabled=\{busy\|\|\(kind==="regular"&&!preferNewUpload&&referenceStatus==="loading"\)\}/);
+ assert.match(html,/!preferNewUpload&&linkError/);
+ assert.match(html,/viewOnly\?/);
+});
