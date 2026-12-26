@@ -26,8 +26,8 @@
 <script src="vendor/turndown-plugin-gfm.js"></script>
 <script src="task-text.js"></script>
 <script src="task-files.js"></script>
-<script src="trial-reels.js?v=1"></script>
-<script src="publishing-intake.js?v=7"></script>
+<script src="trial-reels.js?v=2"></script>
+<script src="publishing-intake.js?v=8"></script>
 <link rel="stylesheet" href="trial-reels.css?v=1" />
 <script src="functions/brand-finance.js?v=20261031-practical"></script>
 <script src="functions/brand-identity.js?v=20261031-practical"></script>
@@ -3081,6 +3081,7 @@ function trialCalendarState(item,now=Date.now()) {
   return overdue?{colour:"missed",label:"Missed deadline"}:{colour:"needs-upload",label:"Planned"};
 }
 function calendarPlanState(entry,now=Date.now()){
+  if(entry.trialIntakePending)return {colour:"incomplete",label:"Pending publisher confirmation"};
   if(entry.planUnverified)return {colour:"incomplete",label:"Schedule unverified"};
   const trial=entry.kind==="Trial Reel",status=String(entry.status||"");
   const state=trial?(/^Published – verified$/i.test(status)?"published":/^Queued – verified$/i.test(status)?"queued":/^(planned|reserved|paused|not queued|awaiting owner)/i.test(status)?"planned":/uploaded|partial|incomplete|pending|awaiting/i.test(status)?"incomplete":"planned"):mainPlanState(status);
@@ -3108,6 +3109,8 @@ function calendarTikTokSources(values) {
 }
 function parseContentPlan(values) {
   const rows = Array.isArray(values) ? values.slice(1) : [];
+  // Optional owner-verified Graph media IDs (plain text), not Instagram shortcodes.
+  const graphIds=values?.[0]?.[11]==="Original Instagram Graph media ID";
   const seen = new Set();
   return rows.flatMap(row => {
     const [date,time,kind,title,status,code,url,originalDate,views,reason,platforms] = row.map(v=>String(v??"").trim());
@@ -3118,7 +3121,8 @@ function parseContentPlan(values) {
     const id = isFresh ? "fresh-"+date+"-"+time : "plan-"+code+"-"+date;
     if (seen.has(id)) return [];
     seen.add(id);
-    return [{id,date,time,kind,title,status,code,url:safeUrl,originalDate,views,reason,platforms,ready:isFresh&&["queued","published"].includes(mainPlanState(status))}];
+    const originalMediaId=kind==="Trial Reel"&&graphIds&&typeof row[11]==="string"&&/^\d{5,30}$/.test(row[11].trim())?row[11].trim():null;
+    return [{id,date,time,kind,title,status,code,url:safeUrl,originalMediaId,originalDate,views,reason,platforms,ready:isFresh&&["queued","published"].includes(mainPlanState(status))}];
   });
 }
 function isPublishingScript(s){return s?.status==="Ready to Post"&&!s.paused;}
@@ -3232,12 +3236,73 @@ function PublishingIntake({scripts, onClose, onSaved=()=>{}, initial={}}) {
   </section></div>;
 }
 
+/* Separate Instagram-only intake. Drive is authoritative for request existence;
+   the existing trial publisher is authoritative for scheduling and performance. */
+const TRIAL_INTAKE_CACHE="ally-trial-intake-preview-v1";
+function trialIntakeOwner(){const owner=window.AllyPublishingIntake?.EMAIL;return !!owner&&fbAuth?.currentUser?.email?.toLowerCase()===owner;}
+function readTrialIntakeCache(){try{if(!trialIntakeOwner())return [];const rows=JSON.parse(localStorage.getItem(TRIAL_INTAKE_CACHE)||"[]");return Array.isArray(rows)?rows:[];}catch{return [];}}
+function cacheTrialIntake(rows){try{if(trialIntakeOwner())localStorage.setItem(TRIAL_INTAKE_CACHE,JSON.stringify(rows.map(({job_id,original_media_id,original_url,source_sha256,scheduled_at,skit_id,drive_file_id,status,manifestId,title})=>({job_id,original_media_id,original_url,source_sha256,scheduled_at,skit_id,drive_file_id,status,manifestId,title}))));}catch{}}
+function TrialUploadIntake({slot,scripts,requests,onRows,onSaved,onClose,getContext,publisherFresh}){
+  const A=window.AllyPublishingIntake,T=window.TrialReels,owner=trialIntakeOwner();
+  const postedScripts=scripts.filter(s=>s.status==="Posted");
+  const [skitId,setSkitId]=useState(()=>{const matching=postedScripts.filter(s=>publishingTitleKey(s.title)===publishingTitleKey(slot.title));return matching.length===1?matching[0].id:"";});
+  const [originalMediaId,setOriginalMediaId]=useState(slot.originalMediaId||""),[caption,setCaption]=useState(""),[file,setFile]=useState(null),[confirmed,setConfirmed]=useState(false);
+  const [preview,setPreview]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState("");
+  const busyRef=useRef(false);
+  useEffect(()=>{if(!file){setPreview("");return;}const url=URL.createObjectURL(file);setPreview(url);return ()=>URL.revokeObjectURL(url);},[file]);
+  const request=T.requestForSlot(slot,requests);
+  const authoritative=request&&publisherFresh?T.confirmedRequest(request,getContext().jobs||[]):null;
+  const refresh=async()=>{if(busyRef.current||!owner)return;busyRef.current=true;setBusy(true);setError("");try{const token=await A.authorize(GOOGLE_CLIENT_ID);onRows(await A.listTrials(token));setMessage("Private Trial Reel requests refreshed.");}catch(e){setError(e.message);}finally{busyRef.current=false;setBusy(false);}};
+  const submit=async e=>{e.preventDefault();if(busyRef.current||!owner||request)return;busyRef.current=true;setBusy(true);setError("");setMessage("");
+    try{
+      if(!getContext().publisherFresh)throw Error("Wait for a current publisher status before saving.");
+      const input={skitId,originalMediaId,caption,confirmed};
+      const c=getContext();T.prepareDirectUpload(c.slot,input,file,c.scripts,c.items,c.jobs);
+      const token=await A.authorize(GOOGLE_CLIENT_ID);
+      const saved=await A.saveTrial(token,input,file,getContext,setMessage);
+      onSaved(saved);setFile(null);setMessage("Private video and request saved. Pending publisher confirmation; nothing has been scheduled.");
+    }catch(e){setError(e.message);setMessage("");}finally{busyRef.current=false;setBusy(false);}
+  };
+  return <div className="tr-overlay"><section className="tr-dialog" role="dialog" aria-modal="true" aria-label="Trial Reel upload">
+    <div className="tr-heading"><h2>{slot.title}</h2><button type="button" disabled={busy} onClick={onClose}>Close</button></div>
+    <p><strong>Instagram Trial Reel · {slot.date} · {slot.time} SAST</strong></p>
+    <p className="tr-muted">Manual graduation · No automatic sharing with followers or other platforms.</p>
+    {slot.url&&<a href={slot.url} target="_blank" rel="noopener noreferrer">Original Instagram Reel</a>}
+    {!owner?<p className="tr-error" role="alert">Sign in with your personal creator account.</p>:<>
+      {request?<section className="tr-card"><h3>{authoritative?(authoritative.status==="posted"?"Posted (publisher verified)":authoritative.status==="scheduled"?"Queued (publisher verified)":"Awaiting confirmation"):"Pending publisher confirmation"}</h3>
+        <p className="tr-muted">Request status: {request.status}. Do not upload again. The private publisher confirms the schedule separately.</p>
+        {/^[-\w]{10,200}$/.test(request.drive_file_id||"")&&<iframe className="tr-video" title="Private Trial Reel master preview" src={"https://drive.google.com/file/d/"+encodeURIComponent(request.drive_file_id)+"/preview"} allow="fullscreen" referrerPolicy="no-referrer"/>}
+        {typeof request.caption==="string"&&<p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{request.caption}</p>}
+      </section>:T.isDirectUploadSlot(slot)?<form onSubmit={submit} className="tr-actions" style={{display:"grid",gap:10}}>
+        <label>Original skit<select value={skitId} onChange={e=>{setSkitId(e.target.value);setConfirmed(false);}} disabled={busy}><option value="">No matching script</option>{postedScripts.map(s=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label>
+        <label>Original Instagram Graph media ID<input required inputMode="numeric" pattern="[0-9]{5,30}" value={originalMediaId} onChange={e=>{setOriginalMediaId(e.target.value);setConfirmed(false);}} readOnly={!!slot.originalMediaId} disabled={busy}/></label>
+        <p className="tr-muted">{slot.originalMediaId?"Verified original ID from the calendar plan.":"Use the numeric Graph API ID for the original reel, not its URL shortcode."}</p>
+        <label>Caption<textarea required maxLength={2200} rows={4} value={caption} onChange={e=>setCaption(e.target.value)} disabled={busy}/></label>
+        <label>Original MP4 master · up to 300 MB<input type="file" accept=".mp4,video/mp4" required disabled={busy} onChange={e=>{setFile(e.target.files?.[0]||null);setConfirmed(false);}}/></label>
+        {preview&&<section aria-label="Trial Reel preview" className="tr-card"><video src={preview} controls playsInline preload="metadata" style={{width:"100%",maxHeight:"55vh",background:"#000",borderRadius:10}}/><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{caption}</p></section>}
+        <label className="tr-check"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} required disabled={busy}/>The original ID, selected skit and video match this slot, I have the rights, and this video has never been trialled.</label>
+        {!publisherFresh&&<p className="tr-muted" role="status">Waiting for a current private publisher snapshot. Reopen the calendar if needed.</p>}
+        <button type="submit" disabled={busy||!publisherFresh||!confirmed||!file}>{busy?"Saving…":"Save Trial Reel request"}</button>
+      </form>:<p className="tr-muted">This is not an eligible new upload slot. Review the existing calendar or publisher status.</p>}
+      <div className="tr-actions"><button type="button" disabled={busy} onClick={refresh}>Connect Drive / refresh requests</button></div>
+    </>}
+    {message&&<p role="status">{message}</p>}{error&&<p className="tr-error" role="alert">{error}</p>}
+  </section></div>;
+}
 function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go }) {
   const T = window.TrialReels;
   const items = data.trialReels?.items || [];
   const scripts = data.content?.items || [];
   const [view, setView] = useState("Calendar"), [filter, setFilter] = useState("all");
   const [intakeOpen,setIntakeOpen] = useState(null);
+  const [trialIntakeOpen,setTrialIntakeOpen]=useState(null);
+  const [trialRequests,setTrialRequests]=useState(readTrialIntakeCache);
+  const trialRequestRevision=useRef(0);
+  const [trialRefreshBusy,setTrialRefreshBusy]=useState(false);
+  const refreshTrialRequests=async()=>{if(trialRefreshBusy||!trialIntakeOwner())return;setTrialRefreshBusy(true);setError("");try{const A=window.AllyPublishingIntake,token=await A.authorize(GOOGLE_CLIENT_ID);acceptTrialRequests(await A.listTrials(token));setMessage("Private Trial Reel requests refreshed.");}catch(e){setError(e.message);}finally{setTrialRefreshBusy(false);}};
+  const acceptTrialRequests=rows=>{trialRequestRevision.current++;setTrialRequests(rows);cacheTrialIntake(rows);};
+  const savedTrialRequest=job=>{trialRequestRevision.current++;setTrialRequests(rows=>{const next=[job,...rows.filter(r=>r.manifestId!==job.manifestId)];cacheTrialIntake(next);return next;});};
+  useEffect(()=>{const token=window.AllyPublishingIntake.sessionToken();if(!token||!trialIntakeOwner())return;let active=true;const version=trialRequestRevision.current;window.AllyPublishingIntake.listTrials(token).then(rows=>{if(active&&version===trialRequestRevision.current)acceptTrialRequests(rows);}).catch(()=>{});return ()=>{active=false;};},[]);
   const [contentPlan,setContentPlan] = useState([]), [planError,setPlanError] = useState(""), [planState,setPlanState] = useState("loading"), [planDetail,setPlanDetail] = useState(null);
   const [tiktokSources,setTikTokSources]=useState({});
   const tiktokFor=url=>tiktokSources[String(url||"").match(/instagram\.com\/reel\/([A-Za-z0-9_-]+)/)?.[1]]||"";
@@ -3249,7 +3314,7 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
       if(busy||document.hidden)return;
       busy=true;
       try {
-        const result=await registry.sheetFetch("values/"+encodeURIComponent("'Content Plan'!A1:K500")+"?valueRenderOption=FORMATTED_VALUE");
+        const result=await registry.sheetFetch("values/"+encodeURIComponent("'Content Plan'!A1:L500")+"?valueRenderOption=FORMATTED_VALUE");
         if(!cancelled){setContentPlan(parseContentPlan(result.values));setPlanError("");setPlanState("ready");}
         try {const sources=await registry.sheetFetch("values/"+encodeURIComponent("\'Cross-platform Posts\'!A:K")+"?valueRenderOption=UNFORMATTED_VALUE");if(!cancelled)setTikTokSources(calendarTikTokSources(sources.values));}catch(e){if(!cancelled)setTikTokSources({});}
       } catch(e) {if(!cancelled){setPlanError("Content plan unavailable. Existing Trial Reel jobs remain visible.");setPlanState("unavailable");}}
@@ -3300,6 +3365,18 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
   });
   const snapshot = publisherBridge.snapshot;
   const publisherFresh = snapshot && Date.now()-snapshot.checkedAt <= TRIAL_SNAPSHOT_MAX_AGE;
+  const trialContext=useRef(null);
+  trialContext.current={contentPlan,planState,scripts,items,snapshot};
+  const getTrialContext=id=>{
+    const c=trialContext.current,row=c.contentPlan.find(r=>r.id===id);
+    return {slot:row?{...row,planUnverified:c.planState!=="ready"}:null,scripts:c.scripts,items:c.items,jobs:c.snapshot?.jobs,
+      publisherFresh:!!c.snapshot&&Date.now()-c.snapshot.checkedAt<=TRIAL_SNAPSHOT_MAX_AGE};
+  };
+  const openCalendarSlot=entry=>{
+    if(entry.kind!=="Trial Reel"){setIntakeOpen(entry);return;}
+    if(T.requestForSlot(entry,trialRequests)||T.isDirectUploadSlot(entry))setTrialIntakeOpen(entry);
+    else setPlanDetail(entry);
+  };
   const publisher = {granted:publisherFresh && snapshot.publishingGranted && !snapshot.publishingBlock};
   const publisherLive = Boolean(publisher.granted);
   const publisherLabel = publisherLive ? "Connected" : !snapshot ? "Syncing publishing status" : !publisherFresh ? "Last status expired"
@@ -3347,17 +3424,21 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
   for (const entry of mergeContentPlan(contentPlan,scripts,items,snapshot?.jobs||[],month,q,byDay)) {
     if(!byDay.has(entry.date)) byDay.set(entry.date,[]);
     const planUnverified=planState!=="ready"&&mainPlanState(entry.status)!=="published"&&!/^Published – verified$/i.test(entry.status);
-    byDay.get(entry.date).push({entry:{...entry,planUnverified},time:entry.time});
+    const request=trialIntakeOwner()?T.requestForSlot(entry,trialRequests):null;
+    const pending=request&&!(publisherFresh&&T.confirmedRequest(request,snapshot.jobs));
+    byDay.get(entry.date).push({entry:{...entry,planUnverified,trialIntakePending:!!pending},time:entry.time});
   }
   for (const events of byDay.values()) events.sort((a,b)=>a.time.localeCompare(b.time));
   return <section className="tr-root creator-trials" aria-label="Content Calendar">
     {publisherBridge.frame}
+    {trialIntakeOpen&&<TrialUploadIntake slot={trialIntakeOpen} scripts={scripts} requests={trialRequests} onRows={acceptTrialRequests} onSaved={savedTrialRequest} onClose={()=>setTrialIntakeOpen(null)} getContext={()=>getTrialContext(trialIntakeOpen.id)} publisherFresh={!!publisherFresh}/>}
     {intakeOpen&&<PublishingIntake scripts={scripts} initial={{...intakeOpen,tiktokSource:tiktokFor(intakeOpen.url)}} onSaved={job=>{setContentPlan(rows=>rows.map(row=>row.date===job.date&&row.kind===(job.kind==="fresh"?"Fresh skit":"Regular repost")?{...row,title:job.title,scriptId:job.skitId,status:"Uploaded – scheduling incomplete",ready:false}:row));if(job.kind==="fresh"&&job.skitId)setData(current=>({...current,content:{...current.content,items:(current.content?.items||[]).map(item=>item.id===job.skitId&&isPublishingScript(item)&&(!item.scheduledFor||item.schedOff||String(item.scheduledFor).slice(0,10)===job.date)?{...item,scheduledFor:job.date,schedOff:false}:item)}}));}} onClose={()=>setIntakeOpen(null)}/>}
     <header className="creator-workspace">
       <div><span className="creator-status" data-live={publisherLive} title={publisherHint}>{publisherLabel}</span><h2 className="creator-title">Content Calendar</h2></div>
       <div className="tr-actions">
         {view==="Library"&&<button onClick={()=>setView("Calendar")}>Back to calendar</button>}
         <button onClick={()=>setIntakeOpen({})}>Upload skit</button>
+        {trialIntakeOwner()&&<button disabled={trialRefreshBusy} onClick={refreshTrialRequests}>{trialRefreshBusy?"Refreshing…":"Refresh trial requests"}</button>}
         <details><summary style={{cursor:"pointer",fontSize:".8rem",opacity:.7}}>Advanced</summary><div className="tr-actions" style={{marginTop:8}}><button onClick={()=>setView("Library")}>Manage trial queue</button><button onClick={()=>setAdd(true)}>Add trial reel</button>{view==="Library"&&<button onClick={()=>importRef.current.click()}>Import</button>}</div></details>
         <input hidden type="file" accept="application/json,.json" ref={importRef} onChange={importFile} aria-label="Import Trial Reels library"/>
       </div>
@@ -3399,7 +3480,7 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
               <span>{index+1}</span>
               {(byDay.get(day)||[]).map(({item,entry,time})=>item?<button key={item.id} title={time+" · Trial Reel · "+item.title+" · "+item.status} data-kind="trial" data-status={trialCalendarState(item).colour} onClick={()=>setFocus(item.id)}>
                 <time>{time} · <strong>🧪 TRIAL</strong> · {trialCalendarState(item).label}</time><span>{item.title}</span>
-              </button>:<button key={entry.id} data-kind={entry.kind==="Fresh skit"?"fresh":entry.kind==="Regular repost"?"regular":"trial"} data-status={calendarPlanColour(entry)} disabled={entry.planUnverified} title={entry.title+" · "+(entry.planUnverified?"Schedule unverified – wait for plan refresh":entry.status)} onClick={()=>entry.kind!=="Trial Reel"?setIntakeOpen(entry):setPlanDetail(entry)}>
+              </button>:<button key={entry.id} data-kind={entry.kind==="Fresh skit"?"fresh":entry.kind==="Regular repost"?"regular":"trial"} data-status={calendarPlanColour(entry)} disabled={entry.planUnverified&&!entry.trialIntakePending} title={entry.title+" · "+(entry.planUnverified?"Schedule unverified – wait for plan refresh":entry.status)} onClick={()=>openCalendarSlot(entry)}>
                 <time>{time?time+" · ":""}<strong>{entry.kind==="Fresh skit"?"🎬 FRESH":entry.kind==="Regular repost"?"⭐ REPOST":"🧪 TRIAL"}</strong> · {contentPlanLabel(entry)}</time><span>{entry.title}</span>
               </button>)}
             </div>;
@@ -3955,7 +4036,7 @@ function AllyCRM() {
        Revoking the grant belongs only to the explicit Calendar disconnect action. */
     googleTokenManager.resetForAccount();
     window.AllyPublishingIntake?.forgetAuthorization();
-    try{localStorage.removeItem(PUBLISH_PREVIEW_CACHE);}catch(e){}
+    try{localStorage.removeItem(PUBLISH_PREVIEW_CACHE);localStorage.removeItem(TRIAL_INTAKE_CACHE);}catch(e){}
     try { await fbAuth.signOut(); } catch (e) {}
     cloudLoadedFor.current = null; reconcileDone.current = false; setCloudState("offline"); setUser(null);
   };

@@ -49,9 +49,61 @@
     if(!Number.isFinite(Date.parse(at))||Date.parse(at)>Date.now())throw Error('Use the actual posting time.');
     return {...item,status:'posted',trialMediaId:mediaId,trialUrl:parsed.href,postedAt:new Date(at).toISOString()};
   }
+  // Direct intake is preparation only; the authoritative publisher registers and queues.
+  function isDirectUploadSlot(slot,now=Date.now()){
+    if(slot?.kind!=='Trial Reel'||slot.planUnverified||!/^planned(?:$|\s+[–-]\s+awaiting owner high-quality video$)/i.test(String(slot.status||'').trim()))return false;
+    const local=String(slot.date||'')+'T'+String(slot.time||'');
+    const when=new Date(local+':00+02:00');
+    return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local)&&Number.isFinite(+when)&&localTime(when.toISOString())===local&&+when>now;
+  }
+  function originalKey(url){
+    try{const u=new URL(url);return u.protocol==='https:'&&['instagram.com','www.instagram.com'].includes(u.hostname)&&!u.username&&!u.password?u.pathname.match(/^\/reels?\/([A-Za-z0-9_-]{5,30})\/?$/)?.[1]||null:null;}catch{return null;}
+  }
+  function requestConflict(request,rows){
+    const original=originalKey(request.originalUrl||request.original_url);
+    const id=request.originalMediaId||request.original_media_id;
+    const script=request.skitId||request.skit_id;
+    const sha=request.sourceSha256||request.source_sha256;
+    const drive=request.driveFileId||request.drive_file_id;
+    const scheduled=Date.parse(request.scheduledAt||request.scheduled_at);
+    return rows.some(row=>
+      (id&&(row.originalMediaId||row.original_media_id)===id)||
+      (original&&originalKey(row.originalUrl||row.original_url)===original)||
+      (script&&(row.skitId||row.skit_id)===script)||
+      (sha&&(row.sourceSha256||row.source_sha256||row.sourceVideo?.sha256)===sha)||
+      (drive&&(row.driveFileId||row.drive_file_id||row.sourceVideo?.fileId)===drive)||
+      (Number.isFinite(scheduled)&&Date.parse(row.scheduledAt||row.scheduled_at||row.plannedAt)===scheduled));
+  }
+  function prepareDirectUpload(slot,input,file,scripts,items,jobs,now=Date.now()){
+    if(!isDirectUploadSlot(slot,now))throw Error('Choose a verified, future, unqueued Trial Reel slot awaiting a video.');
+    const code=String(slot.code||'');
+    if(!/^[A-Za-z0-9_-]{5,30}$/.test(code)||slot.url!=='https://www.instagram.com/reel/'+code+'/')throw Error('This slot has no verified original Instagram link.');
+    // Instagram shortcodes aren't Graph media IDs. Require an explicit numeric ID.
+    const originalMediaId=numericId(input?.originalMediaId,'original Instagram Graph media ID');
+    if(slot.originalMediaId&&slot.originalMediaId!==originalMediaId)throw Error('The original media ID does not match the calendar plan.');
+    const skit=input?.skitId?scripts.find(s=>s.id===input.skitId&&s.status==='Posted'):null;
+    if(input?.skitId&&!skit)throw Error('Select the existing posted skit.');
+    if(skit)text(skit.id,'linked script ID',200);
+    const title=text(skit?.title||slot.title,'video title',240);
+    if(typeof input.caption!=='string'||!input.caption.trim()||input.caption.length>2200)throw Error('Enter an Instagram caption of up to 2,200 characters.');
+    if(!file||!(/\.mp4$/i.test(file.name))||!Number.isSafeInteger(file.size)||file.size<1||file.size>300000000||(file.type&&file.type!=='video/mp4'))throw Error('Choose a nonempty MP4 master up to 300 MB.');
+    if(input.confirmed!==true)throw Error('Confirm the original identity, rights and that it has never been trialled.');
+    const prepared={originalMediaId,skitId:skit?.id||null,title,originalUrl:slot.url,caption:input.caption,scheduledAt:new Date(slot.date+'T'+slot.time+':00+02:00').toISOString(),bytes:file.size};
+    if(requestConflict(prepared,[...items,...jobs]))throw Error('An existing trial record or publisher job needs review. Do not create a duplicate.');
+    return prepared;
+  }
+  function requestForSlot(slot,requests){
+    if(slot?.kind!=='Trial Reel'||!originalKey(slot.url))return null;
+    const when=Date.parse(slot.date+'T'+slot.time+':00+02:00');
+    return requests.find(r=>originalKey(r.original_url)===originalKey(slot.url)&&Date.parse(r.scheduled_at)===when)||null;
+  }
+  function confirmedRequest(request,jobs){
+    return jobs.find(j=>j.id===request.job_id&&j.originalMediaId===request.original_media_id&&j.sourceSha256===request.source_sha256&&originalKey(j.originalUrl)===originalKey(request.original_url)&&
+      (j.status==='posted'||(Date.parse(j.scheduledAt)===Date.parse(request.scheduled_at)&&['scheduled','creating','uploading','processing','checking','publishing','verifying'].includes(j.status))))||null;
+  }
   function followersPer1000(value){return value?.views>0&&Number.isFinite(value?.follows)?value.follows/value.views*1000:null;}
   function publishingCheck(item){const blocked=eligibility(item);return {ready:item.serverState==='scheduled',reason:blocked||'This video is not queued for automatic publishing.',mode:'MANUAL',automaticSharing:false};}
   function applyServerStatus(items,jobs){return items.map(item=>{const job=jobs.find(j=>j.originalMediaId===item.originalMediaId&&j.sourceSha256===item.sourceVideo?.sha256&&j.id==='trial-'+item.originalMediaId);if(!job)return item;const queued=['scheduled','creating','uploading','processing','checking','publishing','verifying'].includes(job.status);return {...item,publishingJobId:job.id,serverState:job.status,publishError:job.error||null,originalPublishedAt:job.originalPublishedAt||item.originalPublishedAt||null,...(job.originalMetrics?{originalMetrics:metrics(job.originalMetrics)}:{}),...(job.trialMetrics?{trialMetrics:metrics(job.trialMetrics)}:{}),...(queued?{status:'scheduled',plannedAt:job.scheduledAt}:{}),...(job.status==='posted'?{status:'posted',trialMediaId:job.trialMediaId,trialUrl:job.trialUrl,postedAt:job.postedAt}:{}),...(['cancelled','missed','failed','uncertain'].includes(job.status)&&item.status!=='posted'?{status:'available'}:{})};});}
   function oldestFirst(items){return [...items].sort((a,b)=>(Date.parse(a.originalPublishedAt)||Infinity)-(Date.parse(b.originalPublishedAt)||Infinity));}
-  return {create,driveId,metrics,importLibrary,eligibility,plan,localTime,posted,followersPer1000,publishingCheck,applyServerStatus,oldestFirst,metricNames};
+  return {create,driveId,metrics,importLibrary,eligibility,plan,localTime,posted,isDirectUploadSlot,prepareDirectUpload,requestConflict,requestForSlot,confirmedRequest,followersPer1000,publishingCheck,applyServerStatus,oldestFirst,metricNames};
 });
