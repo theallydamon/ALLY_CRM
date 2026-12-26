@@ -9,6 +9,56 @@ const PREFIX="Ally Publishing Job ";
 const TRIAL_PREFIX="Ally Trial Reel Intake ";
 const platforms=["instagram","tiktok","youtube","facebook"];
 const localDate=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Johannesburg",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;};
+// Instagram Posts uses the case-sensitive URL shortcode as Post ID, not the Graph media ID.
+const captionSeparator="\n-\n-\n-\n-\n-\n-\n";
+function originalPostId(url){
+  try{
+    const u=new URL(url);
+    return u.protocol==="https:"&&["instagram.com","www.instagram.com"].includes(u.hostname)&&!u.username&&!u.password
+      ? u.pathname.match(/^\/reel\/([A-Za-z0-9_-]{5,30})\/?$/)?.[1]||"" : "";
+  }catch{return "";}
+}
+function indexOriginalCaptions(values){
+  const [header=[],...rows]=values||[];
+  const fields=["Platform","Post ID","Post URL","Caption clue"];
+  if(!fields.every(field=>header.indexOf(field)>=0&&header.indexOf(field)===header.lastIndexOf(field)))throw Error("Instagram Posts caption columns are unavailable.");
+  const [platform,id,url,caption]=fields.map(field=>header.indexOf(field));
+  const index=new Map(),ambiguous=new Set();
+  for(const row of rows){
+    const key=row[id],body=row[caption];
+    if(String(row[platform]||"").toLowerCase()!=="instagram"||typeof key!=="string"||originalPostId(row[url])!==key||typeof body!=="string"||!body.trim())continue;
+    if(index.has(key)&&index.get(key)!==body)ambiguous.add(key);
+    else index.set(key,body);
+  }
+  for(const key of ambiguous)index.delete(key);
+  return index;
+}
+function originalCaptionDraft(index,url,title,kind){
+  if(kind!=="regular"&&kind!=="trial")return "";
+  const stored=index?.get(originalPostId(url));
+  if(!stored)return "";
+  // A registry row may already contain the full caption. Strip only its exact standard
+  // footer for the main intake (which appends the current title and marker on save).
+  const full=stored.match(/\r?\n(?:[ \t]*-[ \t]*\r?\n){6}[^\r\n]+[ \t]*(?:\r?\n)?$/);
+  if(kind==="regular"){const body=full?stored.slice(0,full.index):stored;return body.trim()?body:"";}
+  if(full)return stored;
+  return title?stored.replace(/\r?\n+$/,"")+captionSeparator+title:"";
+}
+// Null means untouched. An explicitly cleared draft is also a manual edit.
+function captionDraftValue(edited,suggestion){return edited===null?suggestion:edited;}
+function captionLookupMessage(edited,suggestion,status){
+  if(edited!==null)return "Your caption edits are retained. Review them if the original changes.";
+  if(suggestion)return status==="unavailable"?"Original caption loaded from the last successful registry read.":"Original caption loaded from Instagram Posts.";
+  if(status==="loading")return "Looking up the original caption…";
+  if(status==="ready")return "No unambiguous caption found for this original Instagram post. Enter the caption manually.";
+  return "Instagram Posts is unavailable. Enter the caption manually or reconnect the registry.";
+}
+function calendarSourcesPath(){
+  const query=new URLSearchParams({valueRenderOption:"UNFORMATTED_VALUE"});
+  query.append("ranges","'Cross-platform Posts'!A:K");
+  query.append("ranges","'Instagram Posts'!A:E");
+  return "values:batchGet?"+query.toString();
+}
 function validate(input, file, today=localDate()){
   const title=String(input.title||"").trim();
   let caption=String(input.caption||"").trim();
@@ -355,5 +405,5 @@ async function requestChange(token,job,action,input){
   };
   try{if(root.navigator?.locks?.request)return await root.navigator.locks.request("ally-main-change",{ifAvailable:true},lock=>{if(!lock)throw Error("Another publishing change is being saved in another tab.");return run();});return await run();}finally{changeSaving=false;}
 }
-root.AllyPublishingIntake={validate,authorize,connect,authorizeTemporary,assertIdentity,list,save,storeTrialMaster,listTrials,saveTrial,trialManifestName,sessionToken,forgetAuthorization,intakeHealth,EMAIL,makeChange,canChange,changeSupported,changeOutcome,hasUnresolvedChange,jobsForSlot,nextProcessingTime,listChanges,requestChange};
+root.AllyPublishingIntake={originalPostId,indexOriginalCaptions,originalCaptionDraft,captionDraftValue,captionLookupMessage,calendarSourcesPath,validate,authorize,connect,authorizeTemporary,assertIdentity,list,save,storeTrialMaster,listTrials,saveTrial,trialManifestName,sessionToken,forgetAuthorization,intakeHealth,EMAIL,makeChange,canChange,changeSupported,changeOutcome,hasUnresolvedChange,jobsForSlot,nextProcessingTime,listChanges,requestChange};
 })(typeof window!=="undefined"?window:globalThis);
