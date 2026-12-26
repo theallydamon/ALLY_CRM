@@ -59,6 +59,57 @@ function calendarSourcesPath(){
   query.append("ranges","'Instagram Posts'!A:E");
   return "values:batchGet?"+query.toString();
 }
+// Footage is a separate concern from platform scheduling. Never match a video by
+// its title or date alone, and never revive a cancelled trial to recover its master.
+const REPOST_FOOTAGE_PREFIX="Ally Repost Footage ";
+function validDriveFileId(id){return typeof id==="string"&&/^[A-Za-z0-9_-]{10,200}$/.test(id);}
+function repostIdentity(slot){
+  const originalPostIdValue=originalPostId(slot?.url);
+  return slot?.kind==="Regular repost"&&originalPostIdValue&&(!slot.code||slot.code===originalPostIdValue)
+    ? {originalPostId:originalPostIdValue,date:String(slot.date||"")} : null;
+}
+function footageSource(driveFileId,sha256,bytes){
+  return validDriveFileId(driveFileId)&&typeof sha256==="string"&&/^[a-f0-9]{64}$/.test(sha256)&&Number.isSafeInteger(bytes)&&bytes>0
+    ? {driveFileId,sha256,bytes}:null;
+}
+function uniqueFootage(candidates){
+  const unique=new Map(candidates.filter(Boolean).map(v=>[v.driveFileId+"|"+v.sha256+"|"+v.bytes,v]));
+  return unique.size===1?{status:"found",source:[...unique.values()][0]}:unique.size>1?{status:"ambiguous",source:null}:{status:"missing",source:null};
+}
+function validRepostFootage(record,slot){
+  const key=repostIdentity(slot);
+  return key&&record?.schema===1&&record.kind==="repost_footage"&&record.originalPostId===key.originalPostId&&record.date===key.date
+    ? footageSource(record.driveFileId,record.sha256,record.bytes):null;
+}
+function resolveRepostFootage(slot,{mainJobs=[],trialJobs=[],trialItems=[],trialRequests=[],reference=null}={}){
+  const key=repostIdentity(slot);
+  if(!key)return {status:"missing",source:null};
+  const same=url=>originalPostId(url)===key.originalPostId;
+  const mainSource=j=>footageSource(j.driveFileId,j.sha256,j.bytes);
+  const matching=mainJobs.filter(j=>j.kind==="regular"&&same(j.originalUrl));
+  // A manifest for the exact slot is authoritative, not another post on that date.
+  const exact=matching.filter(j=>j.date===key.date&&j.status!=="cancelled"&&j.manifestId);
+  const explicit=validRepostFootage(reference,slot);
+  const specific=uniqueFootage([...exact.map(mainSource),explicit]);
+  if(specific.status!=="missing")return specific;
+  const canonical=(id,media)=>typeof media==="string"&&/^\d{5,30}$/.test(media)&&id==="trial-"+media;
+  return uniqueFootage([
+    ...matching.filter(j=>j.manifestId).map(mainSource),
+    ...trialJobs.filter(j=>canonical(j.id,j.originalMediaId)&&same(j.originalUrl)).map(j=>footageSource(j.driveFileId,j.sourceSha256,j.bytes)),
+    ...trialItems.filter(j=>canonical(j.publishingJobId,j.originalMediaId)&&same(j.originalUrl)).map(j=>footageSource(j.sourceVideo?.fileId,j.sourceVideo?.sha256,j.sourceVideo?.bytes)),
+    ...trialRequests.filter(j=>j.manifestId&&canonical(j.job_id,j.original_media_id)&&same(j.original_url)).map(j=>footageSource(j.drive_file_id,j.source_sha256,j.bytes))
+  ]);
+}
+function driveVideoId(value){
+  if(validDriveFileId(value))return value;
+  try{const u=new URL(value);return u.origin==="https://drive.google.com"&&!u.username&&!u.password
+    ? u.pathname.match(/^\/file\/d\/([A-Za-z0-9_-]{10,200})\/(?:view|preview)\/?$/)?.[1]||"":"";}catch{return "";}
+}
+function repostReferenceName(slot){
+  const key=repostIdentity(slot);
+  if(!key||!/^\d{4}-\d{2}-\d{2}$/.test(key.date))throw Error("Choose a valid Hit Repost calendar slot.");
+  return REPOST_FOOTAGE_PREFIX+key.date+"-"+key.originalPostId+".json";
+}
 function validate(input, file, today=localDate()){
   const title=String(input.title||"").trim();
   let caption=String(input.caption||"").trim();
@@ -177,6 +228,50 @@ async function list(token){
   }));
   intakeEvidence={...intakeEvidence,last:Date.now(),error:null};return rows;
 }
+async function verifyRepostMaster(token,source){
+  const id=driveVideoId(typeof source==="string"?source:source?.driveFileId);
+  if(!id)throw Error("Enter the existing private Google Drive video link or file ID.");
+  const file=secure(await api(token,DRIVE+"/files/"+encodeURIComponent(id)+"?fields="+encodeURIComponent(fields+",trashed")));
+  const verified=footageSource(file.id,file.sha256Checksum,Number(file.size));
+  if(file.id!==id||file.trashed!==false||file.mimeType!=="video/mp4"||!verified)throw Error("The existing file is not a verified private MP4.");
+  if(typeof source!=="string"&&(!source||source.sha256!==verified.sha256||source.bytes!==verified.bytes))throw Error("The existing master checksum or size no longer matches. Review the video before linking.");
+  return verified;
+}
+async function listRepostReference(token,slot){
+  await assertIdentity(token);
+  const name=repostReferenceName(slot),files=await find(token,"name = "+literal(name));
+  if(!files.length)return null;
+  if(files.length!==1)throw Error("Multiple private footage links exist for this slot. Review them before linking.");
+  const file=secure(files[0]);
+  if(file.name!==name||file.mimeType!=="application/json")throw Error("Unexpected private footage record.");
+  const record=await api(token,DRIVE+"/files/"+encodeURIComponent(file.id)+"?alt=media");
+  const source=validRepostFootage(record,slot);
+  if(!source)throw Error("The private footage record does not match this original post and date.");
+  await verifyRepostMaster(token,source);
+  return record;
+}
+let linkingRepost=false;
+async function linkRepostFootage(token,slot,source,confirmed){
+  if(confirmed!==true)throw Error("Confirm that this is the exact existing video for this repost.");
+  if(linkingRepost)throw Error("A private footage link is already being saved.");
+  linkingRepost=true;
+  const run=async()=>{
+    const name=repostReferenceName(slot),identity=repostIdentity(slot);
+    const existing=await listRepostReference(token,slot);
+    const verified=await verifyRepostMaster(token,source);
+    if(existing){
+      if(existing.driveFileId===verified.driveFileId&&existing.sha256===verified.sha256&&existing.bytes===verified.bytes)return existing;
+      throw Error("This repost already has a different verified video link. Review it instead of replacing it.");
+    }
+    const record={schema:1,kind:"repost_footage",...identity,...verified};
+    await upload(token,name,"application/json",new Blob([JSON.stringify(record)],{type:"application/json"}));
+    return record;
+  };
+  try{
+    if(root.navigator?.locks?.request)return await root.navigator.locks.request("ally-repost-footage-"+repostReferenceName(slot),{ifAvailable:true},lock=>{if(!lock)throw Error("Another tab is linking this footage.");return run();});
+    return await run();
+  }finally{linkingRepost=false;}
+}
 async function upload(token,name,mime,blob){
   const boundary="ally_"+crypto.randomUUID().replace(/-/g,"");
   const body=new Blob(["--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n",
@@ -238,16 +333,17 @@ async function storeTrialMaster(token,file,onProgress=()=>{}){
   const master=await storeMaster(token,file,sha256,onProgress,true);
   return {driveFileId:master.id,sourceSha256:sha256,bytes:file.size};
 }
-async function save(token,input,file,onProgress=()=>{}){
-  const arrangement=validate(input,file);
+async function save(token,input,file,onProgress=()=>{},reuseSource=null){
+  if(reuseSource&&input.kind!=="regular")throw Error("Existing repost footage can only be reused for a Hit Repost.");
+  const arrangement=validate(input,reuseSource?{name:"existing.mp4",size:reuseSource.bytes}:file);
   await assertIdentity(token);
   onProgress("Checking existing requests…");
   const existing=await list(token);
   if(existing.some(j=>j.date===arrangement.date&&j.status!=="cancelled"))throw Error("A publishing request already exists on this date. Check its status before retrying.");
-  const sha256=await masterChecksum(file);
+  const sha256=reuseSource?reuseSource.sha256:await masterChecksum(file);
   if(existing.some(j=>j.sha256===sha256&&!(["cancelled","published"].includes(j.status))))throw Error("This exact video already has a publishing request. Check its status.");
-  const master=await storeMaster(token,file,sha256,onProgress);
-  const job={schema:1,id:"main-"+arrangement.date+"-"+sha256.slice(0,16),...arrangement,sha256,bytes:file.size,driveFileId:master.id,
+  const master=reuseSource?await verifyRepostMaster(token,reuseSource):await storeMaster(token,file,sha256,onProgress);
+  const job={schema:1,id:"main-"+arrangement.date+"-"+sha256.slice(0,16),...arrangement,sha256,bytes:reuseSource?reuseSource.bytes:file.size,driveFileId:reuseSource?master.driveFileId:master.id,
     createdAt:new Date().toISOString(),status:"awaiting_review",platforms:Object.fromEntries(platforms.map(p=>[p,{status:p==="facebook"?"native_pending":"pending",postId:null}]))};
   onProgress("Saving publishing request…");
   const manifest=await upload(token,PREFIX+job.id+".json","application/json",new Blob([JSON.stringify(job)],{type:"application/json"}));
@@ -405,5 +501,5 @@ async function requestChange(token,job,action,input){
   };
   try{if(root.navigator?.locks?.request)return await root.navigator.locks.request("ally-main-change",{ifAvailable:true},lock=>{if(!lock)throw Error("Another publishing change is being saved in another tab.");return run();});return await run();}finally{changeSaving=false;}
 }
-root.AllyPublishingIntake={originalPostId,indexOriginalCaptions,originalCaptionDraft,captionDraftValue,captionLookupMessage,calendarSourcesPath,validate,authorize,connect,authorizeTemporary,assertIdentity,list,save,storeTrialMaster,listTrials,saveTrial,trialManifestName,sessionToken,forgetAuthorization,intakeHealth,EMAIL,makeChange,canChange,changeSupported,changeOutcome,hasUnresolvedChange,jobsForSlot,nextProcessingTime,listChanges,requestChange};
+root.AllyPublishingIntake={repostIdentity,resolveRepostFootage,validRepostFootage,driveVideoId,validDriveFileId,listRepostReference,linkRepostFootage,repostReferenceName,originalPostId,indexOriginalCaptions,originalCaptionDraft,captionDraftValue,captionLookupMessage,calendarSourcesPath,validate,authorize,connect,authorizeTemporary,assertIdentity,list,save,storeTrialMaster,listTrials,saveTrial,trialManifestName,sessionToken,forgetAuthorization,intakeHealth,EMAIL,makeChange,canChange,changeSupported,changeOutcome,hasUnresolvedChange,jobsForSlot,nextProcessingTime,listChanges,requestChange};
 })(typeof window!=="undefined"?window:globalThis);
