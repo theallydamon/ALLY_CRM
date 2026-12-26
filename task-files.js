@@ -19,6 +19,7 @@
   let evidence = {};
   function reset() { generation++; session = null; connection = null; restoring = null; restoreFailure = null; evidence = {}; notify(); }
   function connected(email) { return connection === email; }
+  function invalidate(email,value){if(session?.email===email&&session.value===value){session=null;evidence={...evidence,email,error:{status:401}};notify();}}
   async function server(path, email, body = {}) {
     const user = window.firebase?.auth().currentUser;
     if (!user || user.email.toLowerCase() !== email.toLowerCase()) throw new Error("Sign in to the CRM before attaching files.");
@@ -38,11 +39,11 @@
     session = result.connected ? { email, value: result.access_token, expiresAt: Date.now() + Number(result.expires_in) * 1000, folder: session?.email === email ? session.folder : null } : null;
     notify();
   }
-  function restore(email) {
+  function restore(email, force=false) {
     if (!email) return Promise.resolve();
     if (restoring?.email === email) return restoring.promise;
     const version = generation;
-    const promise = server("/token", email).then(result => accept(result, email, version)).catch(error => {
+    const promise = server("/token", email, force?{force:true}:{}).then(result => accept(result, email, version)).catch(error => {
       if (version === generation) {restoreFailure = email;evidence={...evidence,email,checked:true,error:{status:error.status||0}};}
       throw error;
     }).finally(() => {
@@ -116,5 +117,5 @@
     if (!/^[\w-]+$/.test(result.id || "")) throw new Error("Drive did not confirm the saved file.");
     return { id: result.id, name: result.name || file.name, mimeType: result.mimeType || file.type || "application/octet-stream", size: Number(result.size || file.size), owner: email };
   }
-  window.TaskFiles = { token, connected, restore, ensure, health(email){return {...(evidence.email===email?evidence:{}),connected:connected(email),valid:!!token(email),restoring:restoring?.email===email};}, needsRetry(email) { return restoreFailure === email; }, isRestoring(email) { return restoring?.email === email; }, connect, upload, reset, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
+  window.TaskFiles = { token, connected, restore, ensure, invalidate, health(email){return {...(evidence.email===email?evidence:{}),connected:connected(email),valid:!!token(email),restoring:restoring?.email===email};}, needsRetry(email) { return restoreFailure === email; }, isRestoring(email) { return restoring?.email === email; }, connect, upload, reset, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
 })();

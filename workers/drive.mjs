@@ -73,7 +73,7 @@ export async function handleDrive(request, env, fetcher) {
     }
     if (!previous) return reply({ connected: false });
     const saved = await unseal(env.CONNECTION_KEY, previous.credentials, key);
-    if (saved.expiresAt > Date.now() + 60000) return reply({ connected: true, access_token: saved.accessToken, expires_in: Math.floor((saved.expiresAt - Date.now()) / 1000) });
+    if (input.force !== true && saved.expiresAt > Date.now() + 60000) return reply({ connected: true, access_token: saved.accessToken, expires_in: Math.floor((saved.expiresAt - Date.now()) / 1000) });
     let result;
     try { result = await googleToken(env, { grant_type: 'refresh_token', refresh_token: saved.refreshToken }, fetcher); }
     catch (error) {
