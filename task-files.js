@@ -16,7 +16,8 @@
   let connection = null;
   let restoring = null;
   let restoreFailure = null;
-  function reset() { generation++; session = null; connection = null; restoring = null; restoreFailure = null; notify(); }
+  let evidence = {};
+  function reset() { generation++; session = null; connection = null; restoring = null; restoreFailure = null; evidence = {}; notify(); }
   function connected(email) { return connection === email; }
   async function server(path, email, body = {}) {
     const user = window.firebase?.auth().currentUser;
@@ -26,13 +27,14 @@
       body: JSON.stringify(body)
     });
     const result = await response.json();
-    if (!response.ok) throw new Error(result.error || "Drive connection failed. Try again.");
+    if (!response.ok) {const error=new Error(result.error || "Drive connection failed. Try again.");error.status=response.status;throw error;}
     return result;
   }
   function accept(result, email, version) {
     if (version !== generation) return;
     restoreFailure = null;
     connection = result.connected ? email : null;
+    evidence={...evidence,email,checked:true,error:null,last:result.connected&&evidence.email===email?evidence.last:null};
     session = result.connected ? { email, value: result.access_token, expiresAt: Date.now() + Number(result.expires_in) * 1000, folder: session?.email === email ? session.folder : null } : null;
     notify();
   }
@@ -41,7 +43,7 @@
     if (restoring?.email === email) return restoring.promise;
     const version = generation;
     const promise = server("/token", email).then(result => accept(result, email, version)).catch(error => {
-      if (version === generation) restoreFailure = email;
+      if (version === generation) {restoreFailure = email;evidence={...evidence,email,checked:true,error:{status:error.status||0}};}
       throw error;
     }).finally(() => {
       if (restoring?.promise === promise) { restoring = null; notify(); }
@@ -74,14 +76,17 @@
     });
   }
   async function request(url, options, value) {
-    const response = await fetch(url, { ...options, headers: { ...options?.headers, Authorization: `Bearer ${value}` } });
+    const email=session?.email, version=generation;
+    let response;try{response=await fetch(url, { ...options, headers: { ...options?.headers, Authorization: `Bearer ${value}` } });}catch(error){if(version===generation&&email){evidence={...evidence,email,error:{status:0}};notify();}throw error;}
     if (!response.ok) {
       const code = response.status;
-      if (code === 401) reset();
+      if (code === 401) {const last=evidence.last;reset();if(email)evidence={email,checked:true,last,error:{status:code}};}
+      else if(version===generation&&email)evidence={...evidence,email,error:{status:code}};notify();
       throw new Error(code === 401 ? "Drive connection expired. Connect Drive and try again."
         : code === 403 ? "Drive could not save this file. Check your Drive access and available storage."
         : `Drive could not save this file (${code}). Please try again.`);
     }
+    if(version===generation&&email){evidence={...evidence,email,last:Date.now(),error:null};notify();}
     return response;
   }
   async function folder(value) {
@@ -111,5 +116,5 @@
     if (!/^[\w-]+$/.test(result.id || "")) throw new Error("Drive did not confirm the saved file.");
     return { id: result.id, name: result.name || file.name, mimeType: result.mimeType || file.type || "application/octet-stream", size: Number(result.size || file.size), owner: email };
   }
-  window.TaskFiles = { token, connected, restore, ensure, needsRetry(email) { return restoreFailure === email; }, isRestoring(email) { return restoring?.email === email; }, connect, upload, reset, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
+  window.TaskFiles = { token, connected, restore, ensure, health(email){return {...(evidence.email===email?evidence:{}),connected:connected(email),valid:!!token(email),restoring:restoring?.email===email};}, needsRetry(email) { return restoreFailure === email; }, isRestoring(email) { return restoring?.email === email; }, connect, upload, reset, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
 })();

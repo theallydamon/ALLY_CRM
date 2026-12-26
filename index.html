@@ -25,9 +25,10 @@
 <script src="vendor/turndown.js"></script>
 <script src="vendor/turndown-plugin-gfm.js"></script>
 <script src="task-text.js"></script>
-<script src="task-files.js"></script>
+<script src="connection-health.js?v=1"></script>
+<script src="task-files.js?v=2"></script>
 <script src="trial-reels.js?v=2"></script>
-<script src="publishing-intake.js?v=8"></script>
+<script src="publishing-intake.js?v=9"></script>
 <link rel="stylesheet" href="trial-reels.css?v=1" />
 <script src="functions/brand-finance.js?v=20261031-practical"></script>
 <script src="functions/brand-identity.js?v=20261031-practical"></script>
@@ -1841,6 +1842,7 @@ function useCalendarAuth(crmUser, authReady) {
   const grant = useCallback(() => {
     if (!gisReady) return;
     setAccountMismatch(false);
+    googleTokenManager.revoked=false;
     googleTokenManager.requestToken(false, "consent", googleScopesForEmail(crmUser && crmUser.email), crmUser && crmUser.email);
   }, [gisReady, crmUser]);
 
@@ -1863,12 +1865,12 @@ function useCalendarAuth(crmUser, authReady) {
 
   const calFetch = useCallback(async (path, options = {}) => {
     const { quiet, ...init } = options;
-    const shout = (msg) => { if (!quiet) setCalError(msg); };
+    const shout = (msg,status=0) => { window.ConnectionHealth.observe(crmUser?.email,"calendar",{error:{status}}); if (!quiet) setCalError(msg); };
     let token = googleTokenManager.getToken();
     if (!token) {
       token = await googleTokenManager.requestToken(true, "", googleScopesForEmail(crmUser && crmUser.email), crmUser && crmUser.email);
       if (!token) {
-        shout("Your calendar connection expired. Reconnect required.");
+        shout("Your calendar connection expired. Reconnect required.",401);
         return { ok: false, expired: true };
       }
     }
@@ -1897,13 +1899,13 @@ function useCalendarAuth(crmUser, authReady) {
         }
       }
       if (!token || res.status === 401 || res.status === 403) {
-        shout("Calendar connection expired. Reconnect required.");
+        shout("Calendar connection expired. Reconnect required.",res?.status||401);
         return { ok: false, expired: true, status: res ? res.status : 401 };
       }
     }
-    if (!res.ok) { shout(`Google Calendar returned an error (${res.status}).`); return { ok: false, status: res.status }; }
-    if (res.status === 204) return { ok: true, data: null };
-    try { return { ok: true, data: await res.json() }; }
+    if (!res.ok) { shout(`Google Calendar returned an error (${res.status}).`,res.status); return { ok: false, status: res.status }; }
+    if (res.status === 204) {window.ConnectionHealth.observe(crmUser?.email,"calendar",{last:Date.now(),error:null});return { ok: true, data: null };}
+    try { const data=await res.json();window.ConnectionHealth.observe(crmUser?.email,"calendar",{last:Date.now(),error:null});return { ok: true, data }; }
     catch (e) { return { ok: true, data: null }; }
   }, [crmUser]);
 
@@ -1993,11 +1995,13 @@ function useSkitRegistry(crmUser, ally, enabled = true) {
   }, [crmUser, enabled]);
 
   const sheetFetch = useCallback(async (path, options = {}) => {
+    const actor=crmUser?.email,H=window.ConnectionHealth;
+    try {
     let token = googleTokenManager.getToken();
     if (!token) {
       token = await googleTokenManager.requestToken(true, "", ALL_FEATURE_SCOPES, crmUser && crmUser.email);
     }
-    if (!token) throw new Error("No registry access token");
+    if (!token) {const e=new Error("No registry access token");e.status=401;throw e;}
     let response = await fetch(`${SKIT_API}/${SKIT_REGISTRY_ID}${path.startsWith(":") ? "" : "/"}${path}`, {
       ...options,
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(options.headers || {}) },
@@ -2020,8 +2024,9 @@ function useSkitRegistry(crmUser, ally, enabled = true) {
       error.status = response.status;
       throw error;
     }
-    return response.json();
-  }, []);
+    const value=await response.json();H.observe(actor,"registry",{lastRead:Date.now(),error:null});return value;
+    }catch(e){H.observe(actor,"registry",{error:{status:e.status||0}});throw e;}
+  }, [crmUser?.email]);
 
   // Retry quota-rejected reads only, with bounded exponential backoff. Never replay writes.
   const readRegistry = useCallback(async (path) => {
@@ -2131,13 +2136,13 @@ function useSkitRegistry(crmUser, ally, enabled = true) {
       const now = new Date().toISOString();
       await writeCurrentTabs(items, brandedItems, now, meta);
       previousRef.current = current;
-      setState("synced"); setError("");
+      setState("synced"); setError(""); window.ConnectionHealth.observe(crmUser?.email,"registry",{lastSync:Date.now(),syncError:false});
     } catch (e) {
       previousRef.current = null;
-      setState("error");
+      setState("error"); window.ConnectionHealth.observe(crmUser?.email,"registry",{syncError:true});
       setError(`The skit registry did not save, ${e.message || "unknown Google Sheets error"}. Your ERP data is still safe in Firebase.`);
     }
-  }, [ensureRegistry, writeCurrentTabs]);
+  }, [ensureRegistry, writeCurrentTabs, crmUser?.email]);
 
   const connect = useCallback((silent = true) => {
     if (!enabled || !crmUser || !ready) return;
@@ -2694,6 +2699,26 @@ const AUTH_ERRORS = {
 const TRIAL_PUBLISHER_ORIGIN = "https://ally-instagram-engagement.theallydamon.chatgpt.site";
 const TRIAL_SNAPSHOT_URL = SKIT_API + "/19M2Kli3fzzNEaodzewyQE8426GA427YMbh5R48k4Vuc/values/" + encodeURIComponent("'Publisher snapshot'!A1:A250");
 const TRIAL_SNAPSHOT_MAX_AGE = 90 * 60 * 1000;
+function observeTrialHealth(value,time){
+  if(value?.account!=="theallydamon"||typeof value.publishingGranted!=="boolean"||!Number.isFinite(time)||time>Date.now()+60000)return;
+  const H=window.ConnectionHealth,actor=fbAuth?.currentUser?.email;
+  if(actor?.toLowerCase()!=="theallydamon@gmail.com"||time<(H.get(actor,"trial").checkedAt||0))return;
+  const lastPosted=Math.max(0,...(value.jobs||[]).filter(j=>j.status==="posted"&&j.trialMediaId).map(j=>Date.parse(j.postedAt)||0));
+  H.observe(actor,"trial",{checkedAt:time,granted:value.publishingGranted,block:!!value.publishingBlock,error:null,
+    lastVerifiedAt:time,lastPosted:Math.max(lastPosted,H.get(actor,"trial").lastPosted||0)||null});
+}
+async function refreshTrialHealth(actor){
+  const H=window.ConnectionHealth,token=googleTokenManager.getToken();
+  if(actor?.toLowerCase()!=="theallydamon@gmail.com"||!token||!H.startCheck(actor,"trial"))return;
+  try{
+    const response=await fetch(TRIAL_SNAPSHOT_URL.replace(encodeURIComponent("'Publisher snapshot'!A1:A250"),encodeURIComponent("'Publisher snapshot'!A1")),{
+      headers:{Authorization:"Bearer "+token},cache:"no-store"});
+    if(!response.ok){H.observe(actor,"trial",{error:{status:response.status}});return;}
+    const body=await response.json(),value=JSON.parse(body.values?.[0]?.[0]||"null");
+    if(value?.account!=="theallydamon"||typeof value.publishingGranted!=="boolean"||!Number.isFinite(Date.parse(value.checkedAt))){H.observe(actor,"trial",{error:{status:0}});return;}
+    observeTrialHealth(value,Date.parse(value.checkedAt));
+  }catch{H.observe(actor,"trial",{error:{status:0}});}
+}
 
 function useTrialPublisher({onStatus, onError}) {
   const frame = useRef(null), popup = useRef(null), latest = useRef(0), pending = useRef(0);
@@ -2709,6 +2734,7 @@ function useTrialPublisher({onStatus, onError}) {
       if (value?.account !== "theallydamon" || !Array.isArray(value.jobs) ||
           typeof value.publishingGranted !== "boolean" || !Number.isFinite(time) || time < latest.current) return;
       latest.current = time;
+      observeTrialHealth(value,time);
       setSnapshot({...value, checkedAt:time});
       handlers.current.onStatus?.(value.jobs);
     };
@@ -4035,6 +4061,7 @@ function AllyCRM() {
     /* Sign-out clears this browser's token, but leaves Google's consent intact.
        Revoking the grant belongs only to the explicit Calendar disconnect action. */
     googleTokenManager.resetForAccount();
+    window.ConnectionHealth.reset();
     window.AllyPublishingIntake?.forgetAuthorization();
     try{localStorage.removeItem(PUBLISH_PREVIEW_CACHE);localStorage.removeItem(TRIAL_INTAKE_CACHE);}catch(e){}
     try { await fbAuth.signOut(); } catch (e) {}
@@ -5190,89 +5217,59 @@ function CompleteCheckbox({ onComplete, size = 18, mt = 0, label = "Mark complet
    The popover is the disconnect affordance 02-GOAL.md requires. Do not promote any of this back
    into the page body. */
 function CalendarChip({ cal, registry, crmEmail, showRegistry = true, cloudState, workspaceError, lastVerifiedAt, refreshWorkspace }) {
-  const { connected, connecting, account, calError, gisReady, grant, disconnect } = cal;
-  const [open, setOpen] = useState(false);
-  const brandEnabled=showRegistry&&crmEmail.toLowerCase()==='theallydamon@gmail.com';
-  const brandConnection=useBrandConnection(brandEnabled);
-  const [,redrawDrive]=useState(0);
-  useEffect(()=>TaskFiles.subscribe(()=>redrawDrive(n=>n+1)),[]);
-  useEffect(()=>{if(!open)return;const close=e=>{if(e.key==='Escape')setOpen(false);};document.addEventListener('keydown',close);return()=>document.removeEventListener('keydown',close);},[open]);
-  const driveConnected=TaskFiles.connected(crmEmail);
-
-  const mismatch = account && crmEmail && account.toLowerCase() !== crmEmail.toLowerCase();
-  const sheetConnected = registry && registry.state === "synced";
-  const sheetBusy = registry && (registry.state === "connecting" || registry.state === "syncing");
-  const allConnected = connected && (!showRegistry || sheetConnected) && !mismatch && (!brandEnabled || brandConnection.healthy) && !TaskFiles.needsRetry(crmEmail) && !["error","retry","offline","loading"].includes(cloudState);
-  const dot = allConnected ? C.mint : brandConnection.loading ? MUT : mismatch ? C.amber : C.rose;
-  const connectionLabel = allConnected ? "All connections working" : brandConnection.loading ? "Checking connections" : "A connection needs attention";
-
-  return (
-    <div style={{ position: "relative", flexShrink: 0 }}>
-      <button onClick={() => setOpen((o) => !o)}
-        title={connectionLabel}
-        aria-label={connectionLabel}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        className="flex items-center justify-center"
-        style={{ ...iconBtn, padding: 6, borderRadius: 99, border: "1px solid transparent", cursor: "pointer" }}>
-        <span className={!allConnected && (connecting || sheetBusy || brandConnection.loading) ? "pulse-dot" : ""}
-          style={{ width: 7, height: 7, borderRadius: 99, background: dot, flexShrink: 0, display: "block" }} />
-      </button>
-
-      {open && (
-        <>
-          <div onClick={() => setOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 40 }} />
-          <div role="dialog" aria-label="Connections" style={{ position: "absolute", right: 0, top: "calc(100% + 7px)", zIndex: 41, width: 360, maxWidth: "calc(100vw - 32px)", maxHeight: "75vh", overflowY: "auto", ...card, borderRadius: 13, padding: 13, boxShadow: "0 18px 44px rgba(0,0,0,0.6)" }}>
-            <div className="brand-row" style={{fontWeight:700,fontSize:13,marginBottom:12}}><span>Connections</span><button style={iconBtn} aria-label="Close connections" onClick={()=>setOpen(false)}>✕</button></div>
-            <div style={{fontSize:12.5,fontWeight:700}}>ERP database <span style={{fontSize:10.5,color:cloudState==='synced'?C.mint:MUT}}>{cloudState==='synced'?'· live / saved':cloudState==='saving'?'· saving':cloudState==='loading'?'· loading':'· needs attention'}</span></div>
-            {workspaceError&&<p role="alert" className="brand-error">{workspaceError}</p>}
-            <div style={{fontSize:10.5,color:MUT,marginTop:4}}>Last verified server sync: {lastVerifiedAt ? new Date(lastVerifiedAt).toLocaleString("en-ZA",{timeZone:"Africa/Johannesburg"}) : "Awaiting server confirmation"}</div>
-            <button className="brand-btn" style={{marginTop:6,marginBottom:6}} onClick={refreshWorkspace}>Refresh ERP now</button>
-            {brandEnabled&&<div style={{fontSize:10.5,color:MUT,marginTop:4,marginBottom:12}}>Background connector · {brandConnection.status&&!brandConnection.error?'reachable':brandConnection.loading?'checking':'check access'}</div>}
-            <div style={{ fontWeight: 700, fontSize: 12.5, marginBottom: 2 }}>
-              Google Calendar {connected ? <span style={{ color: C.mint, fontWeight: 600 }}>· connected</span> : <span style={{ color: MUT, fontWeight: 400 }}>· not connected</span>}
-            </div>
-            <div style={{ fontSize: 10.5, color: MUT, lineHeight: 1.45 }}>
-              {connected
-                ? (account || "")
-                : connecting ? "Reconnecting…"
-                : "Not connected."}
-            </div>
-
-            {showRegistry && <div style={{ marginTop: 11, paddingTop: 10, borderTop: `1px solid ${LINE}` }}>
-              <div style={{ fontWeight: 700, fontSize: 12.5, marginBottom: 2 }}>
-                Skit Registry {sheetConnected ? <span style={{ color: C.mint, fontWeight: 600 }}>· connected</span> : <span style={{ color: C.rose, fontWeight: 400 }}>· not connected</span>}
-              </div>
-              <div style={{ fontSize: 10.5, color: MUT, lineHeight: 1.45 }}>
-                {sheetConnected ? "Backed up to your Google Sheet." : sheetBusy ? "Waiting for Google…" : "Connect it from the Content page."}
-              </div>
-              {registry && registry.error && <div role="alert" style={{ marginTop: 7, fontSize: 10.5, lineHeight: 1.45, color: C.rose }}>{registry.error}</div>}
-            </div>}
-
-            {showRegistry&&<div style={{marginTop:11,paddingTop:10,borderTop:`1px solid ${LINE}`}}><strong style={{fontSize:12.5}}>Drive attachments</strong><p style={{fontSize:10.5,color:MUT,marginTop:3}}>{driveConnected?'Connected':TaskFiles.isRestoring(crmEmail)?'Checking access…':TaskFiles.needsRetry(crmEmail)?'Reconnect when attaching a file':'Available when you attach a file'}</p></div>}
-            {brandEnabled&&<BrandConnectionDetails connection={brandConnection}/>}
-
-            {calError && (
-              <div role="alert" style={{ marginTop: 9, padding: "7px 9px", borderRadius: 8, background: C.accentBg, border: `1px solid ${C.accentLine}`, fontSize: 10.5, lineHeight: 1.45 }}>{calError}</div>
-            )}
-
-            {mismatch && (
-              <div role="alert" style={{ marginTop: 9, padding: "7px 9px", borderRadius: 8, background: `${C.amber}14`, border: `1px solid ${C.amber}55`, fontSize: 10.5, lineHeight: 1.45 }}>
-                Signed into the ERP as <strong>{crmEmail}</strong> but calendar access was granted on <strong>{account}</strong>. Blocks would land on the wrong calendar — disconnect and reconnect picking {crmEmail}.
-              </div>
-            )}
-
-            <div className="flex items-center gap-2" style={{ marginTop: 11 }}>
-              {connected
-                ? <button onClick={() => { disconnect(); setOpen(false); }} style={{ ...iconBtn, fontSize: 11, padding: "6px 11px", border: `1px solid ${LINE}`, borderRadius: 999 }}>Disconnect</button>
-                : <button onClick={grant} disabled={connecting} style={{ ...pillDark, fontSize: 11, padding: "6px 12px", opacity: connecting ? 0.55 : 1 }}>{connecting ? "Waiting for Google…" : "Grant access"}</button>}
-              <a href={REVOKE_HELP_URL} target="_blank" rel="noopener noreferrer" style={{ fontSize: 10, color: MUT, textDecoration: "underline" }}>Revoke at Google</a>
-            </div>
-          </div>
-        </>
-      )}
-    </div>
-  );
+  const H=window.ConnectionHealth;
+  const [open,setOpen]=useState(false),[,redraw]=useState(0),[checking,setChecking]=useState(false);
+  const personal=showRegistry&&crmEmail.toLowerCase()==="theallydamon@gmail.com";
+  const brandConnection=useBrandConnection(personal,open);
+  useEffect(()=>{const off=H.subscribe(()=>redraw(n=>n+1)),driveOff=TaskFiles.subscribe(()=>redraw(n=>n+1));return ()=>{off();driveOff();};},[]);
+  useEffect(()=>{if(!open)return;const close=e=>{if(e.key==="Escape")setOpen(false);};document.addEventListener("keydown",close);const timer=setInterval(()=>redraw(n=>n+1),30000);return()=>{document.removeEventListener("keydown",close);clearInterval(timer);};},[open]);
+  useEffect(()=>{if(open&&personal&&!H.recent(H.get(crmEmail,"trial").checkedAt,Date.now(),90*60000))refreshTrialHealth(crmEmail);},[open,personal,crmEmail]);
+  const now=Date.now(),valid=googleTokenManager.isValid(),identity=!!cal.account&&cal.account.toLowerCase()===crmEmail.toLowerCase();
+  const mismatch=cal.accountMismatch||!!cal.account&&!identity;
+  const entries=[
+    {id:"db",name:"ERP database",...H.db({state:cloudState,last:lastVerifiedAt},now),action:"Refresh ERP",run:refreshWorkspace},
+    {id:"calendar",name:"Google Calendar",...H.calendar({...H.get(crmEmail,"calendar"),valid,identity,mismatch,revoked:googleTokenManager.revoked,connecting:cal.connecting,gisReady:cal.gisReady},now),action:valid&&!mismatch?"Verify Calendar":mismatch?"Disconnect wrong account":"Grant access",run:valid&&!mismatch?cal.loadCalendars:mismatch?cal.disconnect:cal.grant}
+  ];
+  if(showRegistry){
+    entries.push({id:"registry",name:"Skit Registry",...H.registry({...H.get(crmEmail,"registry"),state:registry?.state,valid},now),action:!valid?"Grant Google access":registry?.state==="error"?"Retry registry sync":"Verify Sheets access",run:!valid?cal.grant:registry?.state==="error"?()=>registry.connect(false):()=>registry.sheetFetch("?fields=spreadsheetId")});
+    const drive=TaskFiles.health(crmEmail);
+    entries.push({id:"drive",name:"Drive attachments",...H.drive(drive,now),action:drive.connected||drive.error?"Refresh Drive access":"Connect Drive",run:()=>drive.connected||drive.error?TaskFiles.restore(crmEmail):TaskFiles.connect(crmEmail,GOOGLE_CLIENT_ID)});
+  }
+  if(personal){
+    entries.push({id:"intake",name:"Private publishing intake",...H.intake(window.AllyPublishingIntake.intakeHealth(),now),action:"Verify Drive intake",run:async()=>{const A=window.AllyPublishingIntake;await A.assertIdentity(await A.authorize(GOOGLE_CLIENT_ID));}});
+    entries.push({id:"brand",name:"Background workflows",...H.brand(brandConnection,now),action:"Refresh workflow status",run:brandConnection.refresh});
+    entries.push({id:"trial",name:"Instagram Trial Reel publisher",...H.trial(H.get(crmEmail,"trial"),now),action:"Refresh publisher status",run:()=>refreshTrialHealth(crmEmail)});
+    entries.push({id:"buffer",name:"Buffer / main publishing",...H.row("unverified","No current service-health feed. Check individual platform confirmations in the content calendar.")});
+    entries.push({id:"facebook",name:"Native Facebook publishing",...H.row("unverified","No current native publisher health feed. Check the calendar’s verified publication status.")});
+    entries.push({id:"mcp",name:"Personal assistant connector",...H.row("unverified","The background endpoint does not verify the personal ChatGPT connector’s active session.")});
+  }
+  const summary=H.summary(entries),dot=summary.tone==="healthy"?C.mint:summary.tone==="attention"?C.rose:MUT;
+  const colors={operational:C.mint,degraded:C.rose,disconnected:C.rose,authenticated:C.amber,configured:C.amber,unverified:MUT};
+  const [actionError,setActionError]=useState("");
+  const run=async(entry)=>{if(checking)return;setChecking(true);setActionError("");try{await entry.run();}catch(e){setActionError(entry.name+": "+H.apiIssue(e?.status||0));}finally{setChecking(false);redraw(n=>n+1);}};
+  return <div style={{position:"relative",flexShrink:0}}>
+    <button onClick={()=>setOpen(o=>!o)} title={summary.label} aria-label={summary.label} aria-expanded={open} aria-haspopup="dialog" className="flex items-center justify-center" style={{...iconBtn,padding:6,borderRadius:99,border:"1px solid transparent",cursor:"pointer"}}>
+      <span style={{width:7,height:7,borderRadius:99,background:dot,flexShrink:0,display:"block"}}/>
+    </button>
+    {open&&<>
+      <div onClick={()=>setOpen(false)} style={{position:"fixed",inset:0,zIndex:40}}/>
+      <div role="dialog" aria-label="Connections" style={{position:"absolute",right:0,top:"calc(100% + 7px)",zIndex:41,width:360,maxWidth:"calc(100vw - 32px)",maxHeight:"75vh",overflowY:"auto",...card,borderRadius:13,padding:13,boxShadow:"0 18px 44px rgba(0,0,0,0.6)"}}>
+        <div className="brand-row" style={{fontWeight:700,fontSize:13,marginBottom:12}}><span>Connections</span><button style={iconBtn} aria-label="Close connections" onClick={()=>setOpen(false)}>✕</button></div>
+        {entries.map(entry=><div key={entry.id} style={{marginTop:10,paddingTop:8,borderTop:`1px solid ${LINE}`}}>
+          <div style={{display:"flex",justifyContent:"space-between",gap:8,fontSize:12.5,fontWeight:700}}><span>{entry.name}</span><span style={{fontSize:10.5,color:colors[entry.state],textTransform:"capitalize"}}>{entry.state}</span></div>
+          <p style={{fontSize:10.5,color:MUT,lineHeight:1.45,marginTop:3}}>{entry.detail}</p>
+          <p style={{fontSize:10,color:MUT,marginTop:3}}>Last verified: {entry.lastVerifiedAt?new Date(entry.lastVerifiedAt).toLocaleString("en-ZA",{timeZone:"Africa/Johannesburg"}):"Not available"}</p>
+          {entry.id==="db"&&workspaceError&&<p role="alert" className="brand-error">Workspace sync needs attention. Review the ERP error banner.</p>}
+          {entry.action&&<button className="brand-btn" style={{marginTop:5}} disabled={checking||entry.id==="calendar"&&cal.connecting} onClick={()=>run(entry)}>{entry.action}</button>}
+          {entry.id==="calendar"&&valid&&!mismatch&&<button className="brand-quiet" style={{marginLeft:6}} onClick={cal.disconnect}>Disconnect</button>}
+          {entry.id==="trial"&&<a className="brand-quiet" href={TRIAL_PUBLISHER_ORIGIN+"/trials"} target="_blank" rel="noopener noreferrer">Open publisher</a>}
+        </div>)}
+        {actionError&&<p role="alert" className="brand-error">{actionError}</p>}
+        {personal&&<details style={{marginTop:12}}><summary>Background workflow settings and delivery history</summary><BrandConnectionDetails connection={brandConnection}/></details>}
+        <a href={REVOKE_HELP_URL} target="_blank" rel="noopener noreferrer" style={{fontSize:10,color:MUT,textDecoration:"underline"}}>Manage Google access</a>
+      </div>
+    </>}
+  </div>;
 }
 
 /* Owner's recurring daily guide. Stored in the UI, not in task boards or Google Calendar.
@@ -7607,24 +7604,25 @@ function BrandEditor({deal,onSave,onClose,onArchive,update,remove,contentItems,o
     {deal.id && !deal._new && <details className="brand-editor-section"><summary>Production, tasks & notes</summary><div style={{marginTop:16}}><DealCard x={deal} open={true} onToggleOpen={()=>{}} update={update} remove={remove} contentItems={contentItems} onOpenContent={onOpenContent} onAddContent={onAddContent} isProspect={(deal.type||'Active')==='Prospect'}/></div></details>}
   </section></div>;
 }
-function useBrandConnection(enabled) {
-  const [status,setStatus]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
-  const refresh=useCallback(async()=>{if(!enabled)return;try{const value=await brandRequest('status');setStatus(value);setError('');}catch(e){setError(e.message);}},[enabled]);
-  useEffect(()=>{if(!enabled){setStatus(null);setError('');return;}refresh();const timer=setInterval(refresh,60000);const visible=()=>{if(!document.hidden)refresh();};document.addEventListener('visibilitychange',visible);return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',visible);};},[refresh,enabled]);
+function useBrandConnection(enabled,active=true) {
+  const [status,setStatus]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[checked,setChecked]=useState(null),[last,setLast]=useState(null);
+  const inFlight=useRef(false),lastAttempt=useRef(0);
+  const refresh=useCallback(async()=>{if(!enabled||inFlight.current)return;inFlight.current=true;lastAttempt.current=Date.now();try{const value=await brandRequest('status');setStatus(value);setChecked(Date.now());if(value.lastRun&&!value.lastError)setLast(value.lastRun);setError('');}catch(e){setError(e.message);}finally{inFlight.current=false;}},[enabled]);
+  useEffect(()=>{if(!enabled){setStatus(null);setError('');setChecked(null);setLast(null);return;}if(!active)return;if(Date.now()-lastAttempt.current>60000)refresh();},[refresh,enabled,active]);
   const action=async fn=>{setBusy(true);setError('');try{await fn();await refresh();}catch(e){setError(e.message);}finally{setBusy(false);}};
   const connect=()=>{setError('');if(!window.google?.accounts?.oauth2){setError('Google sign-in is loading. Try again.');return;}const user=fbAuth.currentUser;const client=google.accounts.oauth2.initCodeClient({client_id:'139362174943-bg2h6vu4tgt6is8tu0ca415nea741fn3.apps.googleusercontent.com',scope:'openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/calendar.events',ux_mode:'popup',login_hint:'theallydamon@gmail.com',include_granted_scopes:false,callback:r=>{if(r.error){setError('Google access was not granted.');return;}action(()=>brandRequest('connect',{code:r.code,refreshToken:user.refreshToken}));},error_callback:()=>setError('Google connection closed. Try again.')});client.requestCode();};
   const stale=!!status?.connected && (!status.lastScheduledRun || Date.now()-status.lastScheduledRun>3*60*60*1000);
-  return {status,error,busy,refresh,action,connect,loading:enabled&&!status&&!error,healthy:!!status?.connected&&!error&&!status.lastError&&!stale&&['scan','calendar','reminders'].every(key=>status.settings?.[key]),stale};
+  return {status,error,busy,refresh,action,connect,checked,last,loading:enabled&&!status&&!error,healthy:!!status?.connected&&!error&&!status.lastError&&!stale&&['scan','calendar','reminders'].every(key=>status.settings?.[key]),stale};
 }
 function BrandConnectionDetails({connection}) {
   const {status,error,busy,action,connect,refresh,stale}=connection;
   return <div className="brand-connection-details">
-    <div className="brand-row"><strong>Background services</strong><span className="brand-hint">{status?.connected?'Connected':'Not connected'}</span></div>
+    <div className="brand-row"><strong>Background services</strong><span className="brand-hint">{status?.connected?'Stored grant':'No stored grant'}</span></div>
     {[['scan','Gmail opportunity screening'],['calendar','Payment due calendar'],['reminders','Payment reminder emails']].map(([key,label])=><label key={key} className="brand-connection-setting"><span>{label}</span><input type="checkbox" aria-label={label} disabled={busy||!status?.connected} checked={!!status?.settings?.[key]} onChange={e=>action(()=>brandRequest('settings',{settings:{[key]:e.target.checked}}))}/></label>)}
-    <p className="brand-hint">{status?.lastScheduledRun?'Last scheduled check: '+new Date(status.lastScheduledRun).toLocaleString('en-ZA',{timeZone:'Africa/Johannesburg'}):'No scheduled check verified yet.'}</p>
+    <p className="brand-hint">{status?.lastScheduledRun?'Last scheduled attempt: '+new Date(status.lastScheduledRun).toLocaleString('en-ZA',{timeZone:'Africa/Johannesburg'}):'No scheduled check verified yet.'}</p>
     {stale&&<p role="status" className="brand-error">The scheduled check needs attention.</p>}
     {(error||status?.lastError)&&<p role="alert" className="brand-error">{error||status.lastError}</p>}
-    <div className="brand-connection-actions"><button className="brand-quiet" disabled={busy} onClick={connect}>{status?.connected?'Reconnect Google':'Connect Google'}</button>{status?.connected&&<><button className="brand-quiet" disabled={busy} onClick={()=>action(()=>brandRequest('run'))}>{busy?'Checking…':'Check now'}</button><button className="brand-quiet" disabled={busy} onClick={()=>action(()=>brandRequest('disconnect'))}>Disconnect background services</button></>}<button className="brand-quiet" disabled={busy} onClick={refresh}>Refresh status</button></div>
+    <div className="brand-connection-actions"><button className="brand-quiet" disabled={busy} onClick={connect}>{status?.connected?'Reconnect Google':'Connect Google'}</button>{status?.connected&&<><button className="brand-quiet" disabled={busy} onClick={()=>action(()=>brandRequest('run'))}>{busy?'Running…':'Run workflows now'}</button><button className="brand-quiet" disabled={busy} onClick={()=>action(()=>brandRequest('disconnect'))}>Disconnect background services</button></>}<button className="brand-quiet" disabled={busy} onClick={refresh}>Refresh status</button></div>
     <details><summary>Delivery history</summary>{(status?.jobs||[]).map(j=><div key={j.id} className="brand-job"><span>{j.kind==='email'?'Payment email':'Calendar event'}</span><strong>{j.state==='uncertain'?'Delivery uncertain, check Sent before retrying':j.state}</strong><span>{new Date(j.updated).toLocaleString('en-ZA',{timeZone:'Africa/Johannesburg'})}</span></div>)}</details>
   </div>;
 }

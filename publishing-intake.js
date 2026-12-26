@@ -40,9 +40,12 @@ function validate(input, file, today=localDate()){
   return {title,caption:fullCaption,date,kind,originalUrl:kind==="regular"?originalUrl:"",skitId:String(input.skitId||""),dueAt};
 }
 let sessionAuthorization=null, pendingAuthorization=null;
+let intakeEvidence={};
+function intakeHealth(){return {...intakeEvidence,valid:!!sessionToken()};}
 function sessionToken(){return sessionAuthorization&&Date.now()<sessionAuthorization.expiresAt?sessionAuthorization.token:null;}
 function forgetAuthorization(){
   sessionAuthorization=null;
+  intakeEvidence={...intakeEvidence,disconnected:true};
   if(pendingAuthorization)pendingAuthorization.finish(Error("Google authorization was cleared. Reconnect and try again."));
 }
 function authorize(clientId){
@@ -72,13 +75,14 @@ function authorize(clientId){
   return promise;
 }
 async function api(token,url,options={}){
-  const response=await fetch(url,{...options,headers:{Authorization:"Bearer "+token,...options.headers}});
-  if(!response.ok){if(response.status===401)forgetAuthorization();throw Error("Google Drive request failed ("+response.status+"). Reconnect or check the intake before retrying.");}
+  let response;try{response=await fetch(url,{...options,headers:{Authorization:"Bearer "+token,...options.headers}});}catch(e){intakeEvidence={...intakeEvidence,error:{status:0}};throw e;}
+  if(!response.ok){intakeEvidence={...intakeEvidence,error:{status:response.status}};if(response.status===401)forgetAuthorization();throw Error("Google Drive request failed ("+response.status+"). Reconnect or check the intake before retrying.");}
   return response.json();
 }
 async function assertIdentity(token){
   const result=await api(token,DRIVE+"/about?fields=user(emailAddress)");
-  if(result.user?.emailAddress?.toLowerCase()!==EMAIL){forgetAuthorization();throw Error("Connect the personal creator Google account, not the work account.");}
+  if(result.user?.emailAddress?.toLowerCase()!==EMAIL){intakeEvidence={error:{status:403}};forgetAuthorization();throw Error("Connect the personal creator Google account, not the work account.");}
+  intakeEvidence={...intakeEvidence,authenticatedAt:Date.now(),error:null,disconnected:false};
 }
 function secure(file){
   if(!file?.id||file.shared!==false||!file.owners?.some(o=>o.emailAddress?.toLowerCase()===EMAIL)||!Array.isArray(file.permissions)||file.permissions.length!==1||file.permissions[0].role!=="owner"||file.permissions[0].emailAddress?.toLowerCase()!==EMAIL)throw Error("Private ownership could not be verified. No publishing request will be created.");
@@ -92,11 +96,12 @@ function literal(name){return "'"+String(name).replace(/\\/g,"\\\\").replace(/'/
 async function list(token){
   await assertIdentity(token);
   const files=await find(token,"name contains "+literal(PREFIX));
-  return Promise.all(files.filter(f=>f.name?.startsWith(PREFIX)&&f.mimeType==="application/json").map(async f=>{
+  const rows=await Promise.all(files.filter(f=>f.name?.startsWith(PREFIX)&&f.mimeType==="application/json").map(async f=>{
     secure(f);
     const job=await api(token,DRIVE+"/files/"+encodeURIComponent(f.id)+"?alt=media");
     return {...job,manifestId:f.id};
   }));
+  intakeEvidence={...intakeEvidence,last:Date.now(),error:null};return rows;
 }
 async function upload(token,name,mime,blob){
   const boundary="ally_"+crypto.randomUUID().replace(/-/g,"");
@@ -197,7 +202,7 @@ async function listTrials(token){
     return {...job,manifestId:f.id};
   }));
   for(let i=0;i<rows.length;i++)if(root.TrialReels.requestConflict(rows[i],rows.slice(0,i)))throw Error("Conflicting Trial Reel intake requests found. Review Drive and the publisher before retrying.");
-  return rows;
+  intakeEvidence={...intakeEvidence,last:Date.now(),error:null};return rows;
 }
 let trialSaving=false;
 async function saveTrial(token,input,file,getContext,onProgress=()=>{}){
@@ -297,5 +302,5 @@ async function requestChange(token,job,action,input){
   const file=await upload(token,CHANGE_PREFIX+change.jobId+" "+change.id+".json","application/json",new Blob([JSON.stringify(change)],{type:"application/json"}));
   return {...change,changeFileId:file.id};
 }
-root.AllyPublishingIntake={validate,authorize,assertIdentity,list,save,storeTrialMaster,listTrials,saveTrial,trialManifestName,sessionToken,forgetAuthorization,EMAIL,makeChange,nextProcessingTime,listChanges,requestChange};
+root.AllyPublishingIntake={validate,authorize,assertIdentity,list,save,storeTrialMaster,listTrials,saveTrial,trialManifestName,sessionToken,forgetAuthorization,intakeHealth,EMAIL,makeChange,nextProcessingTime,listChanges,requestChange};
 })(typeof window!=="undefined"?window:globalThis);
