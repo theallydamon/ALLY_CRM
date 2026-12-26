@@ -7,6 +7,7 @@ const UPLOAD="https://www.googleapis.com/upload/drive/v3";
 const SCOPE="https://www.googleapis.com/auth/drive.file";
 const PREFIX="Ally Publishing Job ";
 const TRIAL_PREFIX="Ally Trial Reel Intake ";
+const TRIAL_DRAFT_PREFIX="Ally Trial Reel Held Draft ";
 const platforms=["instagram","tiktok","youtube","facebook"];
 const localDate=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Johannesburg",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;};
 // Instagram Posts uses the case-sensitive URL shortcode as Post ID, not the Graph media ID.
@@ -97,7 +98,7 @@ function resolveRepostFootage(slot,{mainJobs=[],trialJobs=[],trialItems=[],trial
     ...matching.filter(j=>j.manifestId).map(mainSource),
     ...trialJobs.filter(j=>canonical(j.id,j.originalMediaId)&&same(j.originalUrl)).map(j=>footageSource(j.driveFileId,j.sourceSha256,j.bytes)),
     ...trialItems.filter(j=>canonical(j.publishingJobId,j.originalMediaId)&&same(j.originalUrl)).map(j=>footageSource(j.sourceVideo?.fileId,j.sourceVideo?.sha256,j.sourceVideo?.bytes)),
-    ...trialRequests.filter(j=>j.manifestId&&canonical(j.job_id,j.original_media_id)&&same(j.original_url)).map(j=>footageSource(j.drive_file_id,j.source_sha256,j.bytes))
+    ...trialRequests.filter(j=>j.status!=="held"&&j.manifestId&&canonical(j.job_id,j.original_media_id)&&same(j.original_url)).map(j=>footageSource(j.drive_file_id,j.source_sha256,j.bytes))
   ]);
 }
 function driveVideoId(value){
@@ -272,12 +273,12 @@ async function linkRepostFootage(token,slot,source,confirmed){
     return await run();
   }finally{linkingRepost=false;}
 }
-async function upload(token,name,mime,blob){
+async function upload(token,name,mime,blob,replaceId=null){
   const boundary="ally_"+crypto.randomUUID().replace(/-/g,"");
   const body=new Blob(["--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n",
     JSON.stringify({name,mimeType:mime}),"\r\n--"+boundary+"\r\nContent-Type: "+mime+"\r\n\r\n",blob,"\r\n--"+boundary+"--\r\n"],
     {type:"multipart/related; boundary="+boundary});
-  const created=await api(token,UPLOAD+"/files?uploadType=multipart&fields="+encodeURIComponent(fields),{method:"POST",body,headers:{"Content-Type":body.type}});
+  const created=await api(token,UPLOAD+"/files"+(replaceId?"/"+encodeURIComponent(replaceId):"")+"?uploadType=multipart&fields="+encodeURIComponent(fields),{method:replaceId?"PATCH":"POST",body,headers:{"Content-Type":body.type}});
   return secure(created);
 }
 // Large trial videos use Drive's resumable upload path; only the master upload
@@ -350,22 +351,22 @@ async function save(token,input,file,onProgress=()=>{},reuseSource=null){
   return {...job,manifestId:manifest.id};
 }
 // Private, owner-only Trial Reel manifests. This API cannot stage or publish to Meta.
-function trialManifestName(id){return TRIAL_PREFIX+id+".json";}
+function trialManifestName(id,held=false){return (held?TRIAL_DRAFT_PREFIX:TRIAL_PREFIX)+id+".json";}
 function validTrialManifest(job,name){
   if(!job||job.schema!==1||job.kind!=="instagram_trial"||typeof job.original_media_id!=="string"||!/^\d{5,30}$/.test(job.original_media_id)||
-    job.job_id!=="trial-"+job.original_media_id||name!==trialManifestName(job.job_id)||!/^https:\/\/www\.instagram\.com\/reel\/[A-Za-z0-9_-]{5,30}\/$/.test(job.original_url)||
+    job.job_id!=="trial-"+job.original_media_id||name!==trialManifestName(job.job_id,job.status==="held")||!/^https:\/\/www\.instagram\.com\/reel\/[A-Za-z0-9_-]{5,30}\/$/.test(job.original_url)||
     !/^[a-f0-9]{64}$/.test(job.source_sha256)||! /^[\w-]{10,200}$/.test(job.drive_file_id)||!Number.isSafeInteger(job.bytes)||job.bytes<1||job.bytes>300000000||
     typeof job.title!=="string"||!job.title.trim()||job.title.length>240||typeof job.caption!=="string"||!job.caption.trim()||job.caption.length>2200||
     (job.skit_id!==null&&(typeof job.skit_id!=="string"||!job.skit_id.trim()||job.skit_id.length>200))||!Number.isFinite(Date.parse(job.scheduled_at))||new Date(job.scheduled_at).toISOString()!==job.scheduled_at||
     !Number.isFinite(Date.parse(job.created_at))||job.prior_trial_confirmed!==true||job.graduation_strategy!=="MANUAL"||job.automatic_follower_sharing!==false||
-    !["pending","processing","registered","queued","posted","rejected","uncertain","missed","failed","cancelled"].includes(job.status))
+    !["held","pending","processing","registered","queued","posted","rejected","uncertain","missed","failed","cancelled"].includes(job.status))
     throw Error("A private Trial Reel intake record is invalid. Review it before creating another request.");
   return job;
 }
 async function listTrials(token){
   await assertIdentity(token);
-  const files=await find(token,"name contains "+literal(TRIAL_PREFIX));
-  const rows=await Promise.all(files.filter(f=>f.name?.startsWith(TRIAL_PREFIX)).map(async f=>{
+  const files=await find(token,"(name contains "+literal(TRIAL_PREFIX)+" or name contains "+literal(TRIAL_DRAFT_PREFIX)+")");
+  const rows=await Promise.all(files.filter(f=>f.name?.startsWith(TRIAL_PREFIX)||f.name?.startsWith(TRIAL_DRAFT_PREFIX)).map(async f=>{
     secure(f);
     if(f.mimeType!=="application/json")throw Error("Unexpected Trial Reel intake file. Review Drive before retrying.");
     const job=validTrialManifest(await api(token,DRIVE+"/files/"+encodeURIComponent(f.id)+"?alt=media"),f.name);
@@ -382,8 +383,8 @@ async function saveTrial(token,input,file,getContext,onProgress=()=>{}){
     const T=root.TrialReels;
     const prepare=()=>{
       const c=getContext();
-      if(!c?.publisherFresh||!Array.isArray(c.jobs))throw Error("Refresh the private publisher status before saving a trial.");
-      return T.prepareDirectUpload(c.slot,input,file,c.scripts,c.items,c.jobs);
+      if(!c||!Array.isArray(c.items)||!Array.isArray(c.scripts))throw Error("The private calendar context is unavailable.");
+      return T.prepareDirectUpload(c.slot,input,file,c.scripts,c.items,c.jobs||[]);
     };
     const arrangement=prepare();
     await assertIdentity(token);
@@ -396,20 +397,21 @@ async function saveTrial(token,input,file,getContext,onProgress=()=>{}){
       const existing=await listTrials(token);
       if(JSON.stringify(prepare())!==JSON.stringify(arrangement))throw Error("The calendar or script changed. Review the slot before retrying.");
       const c=getContext();
-      if(T.requestConflict(request,[...c.items,...c.jobs,...existing]))throw Error("This original, video, script or slot already has a Trial Reel request. Review it before retrying.");
+      if(T.requestConflict(request,[...c.items,...(c.jobs||[]),...existing]))throw Error("This original, video, script or slot already has a Trial Reel request. Review it before retrying.");
     };
     await check(initial);
     const master=await storeMaster(token,file,sha256,onProgress,true);
     if(master.mimeType!=="video/mp4")throw Error("Drive could not verify the private MP4 master.");
     await check({...initial,driveFileId:master.id});
+    const finalContext=getContext(),held=!finalContext.publisherFresh||!Array.isArray(finalContext.jobs);
     const job={schema:1,kind:"instagram_trial",job_id:"trial-"+arrangement.originalMediaId,
       original_media_id:arrangement.originalMediaId,original_url:arrangement.originalUrl,
       source_sha256:sha256,title:arrangement.title,caption:arrangement.caption,scheduled_at:arrangement.scheduledAt,
       skit_id:arrangement.skitId,drive_file_id:master.id,prior_trial_confirmed:true,bytes:file.size,
-      graduation_strategy:"MANUAL",automatic_follower_sharing:false,status:"pending",created_at:new Date().toISOString()};
-    const name=trialManifestName(job.job_id);validTrialManifest(job,name);
+      graduation_strategy:"MANUAL",automatic_follower_sharing:false,status:held?"held":"pending",created_at:new Date().toISOString()};
+    const name=trialManifestName(job.job_id,held);validTrialManifest(job,name);
     // Recheck after uploading; a duplicate filename is not a safe idempotency primitive.
-    onProgress("Saving private Trial Reel request…");
+    onProgress(held?"Saving private held draft…":"Saving private Trial Reel request…");
     let manifest;
     try{manifest=await upload(token,name,"application/json",new Blob([JSON.stringify(job)],{type:"application/json"}));}
     catch(e){throw Error("Trial Reel request could not be confirmed. Refresh Drive and check the publisher before retrying; do not submit again blindly.");}
@@ -419,6 +421,48 @@ async function saveTrial(token,input,file,getContext,onProgress=()=>{}){
     if(root.navigator?.locks?.request)return await root.navigator.locks.request("ally-trial-intake",{ifAvailable:true},lock=>{
       if(!lock)throw Error("A Trial Reel intake is already running in another tab.");return run();
     });
+    return await run();
+  }finally{trialSaving=false;}
+}
+// A held draft cannot be discovered by the existing publishing consumer. Release
+// only after a fresh publisher check, a current eligible plan and duplicate checks.
+async function releaseTrialDraft(token,draft,getContext){
+  if(trialSaving)throw Error("A Trial Reel intake is already running.");
+  trialSaving=true;
+  const run=async()=>{
+    const T=root.TrialReels;
+    if(draft?.status!=="held"||!validDriveFileId(draft.manifestId))throw Error("Refresh the private held draft first.");
+    await assertIdentity(token);
+    const current=await listTrials(token),saved=current.find(j=>j.manifestId===draft.manifestId);
+    if(!saved||saved.status!=="held"||saved.job_id!==draft.job_id||saved.source_sha256!==draft.source_sha256)throw Error("The held draft changed. Refresh before releasing it.");
+    const check=()=>{
+      const c=getContext();
+      if(!c?.publisherFresh||!Array.isArray(c.jobs))throw Error("Refresh the private publisher status before releasing this draft.");
+      const prepared=T.prepareDirectUpload(c.slot,{originalMediaId:saved.original_media_id,skitId:saved.skit_id,caption:saved.caption,confirmed:saved.prior_trial_confirmed},{name:"master.mp4",size:saved.bytes,type:"video/mp4"},c.scripts,c.items,c.jobs);
+      if(prepared.originalUrl!==saved.original_url||prepared.scheduledAt!==saved.scheduled_at||prepared.title!==saved.title)throw Error("The calendar or script changed. Review the held draft.");
+      const conflict={...prepared,sourceSha256:saved.source_sha256,driveFileId:saved.drive_file_id};
+      if(T.requestConflict(conflict,[...c.items,...c.jobs,...current.filter(j=>j.manifestId!==saved.manifestId)]))throw Error("An existing Trial Reel conflicts with this draft. Do not release it.");
+    };
+    check();
+    const master=secure(await api(token,DRIVE+"/files/"+encodeURIComponent(saved.drive_file_id)+"?fields="+encodeURIComponent(fields+",trashed")));
+    if(master.id!==saved.drive_file_id||master.trashed!==false||master.mimeType!=="video/mp4"||master.sha256Checksum!==saved.source_sha256||Number(master.size)!==saved.bytes)throw Error("The retained private MP4 could not be verified.");
+    // Re-read the private manifests after metadata verification and before changing
+    // the same file's name and content. No second request or MP4 is uploaded.
+    const latest=await listTrials(token);
+    const target=latest.find(j=>j.manifestId===saved.manifestId);
+    if(!target||JSON.stringify(target)!==JSON.stringify(saved)||T.requestConflict(saved,latest.filter(j=>j.manifestId!==saved.manifestId)))throw Error("The held draft or another request changed. Refresh first.");
+    check();
+    const {manifestId,...record}=saved;
+    const job={...record,status:"pending"},name=trialManifestName(job.job_id);
+    validTrialManifest(job,name);
+    try{
+      const updated=await upload(token,name,"application/json",new Blob([JSON.stringify(job)],{type:"application/json"}),manifestId);
+      if(updated.id!==manifestId)throw Error("Unexpected manifest ID.");
+    }catch{throw Error("Release could not be confirmed. Refresh private requests before retrying; do not create another request.");}
+    return {...job,manifestId};
+  };
+  try{
+    if(root.navigator?.locks?.request)return await root.navigator.locks.request("ally-trial-intake",{ifAvailable:true},lock=>{if(!lock)throw Error("A Trial Reel intake is already running in another tab.");return run();});
     return await run();
   }finally{trialSaving=false;}
 }
@@ -501,5 +545,5 @@ async function requestChange(token,job,action,input){
   };
   try{if(root.navigator?.locks?.request)return await root.navigator.locks.request("ally-main-change",{ifAvailable:true},lock=>{if(!lock)throw Error("Another publishing change is being saved in another tab.");return run();});return await run();}finally{changeSaving=false;}
 }
-root.AllyPublishingIntake={repostIdentity,resolveRepostFootage,validRepostFootage,driveVideoId,validDriveFileId,listRepostReference,linkRepostFootage,repostReferenceName,originalPostId,indexOriginalCaptions,originalCaptionDraft,captionDraftValue,captionLookupMessage,calendarSourcesPath,validate,authorize,connect,authorizeTemporary,assertIdentity,list,save,storeTrialMaster,listTrials,saveTrial,trialManifestName,sessionToken,forgetAuthorization,intakeHealth,EMAIL,makeChange,canChange,changeSupported,changeOutcome,hasUnresolvedChange,jobsForSlot,nextProcessingTime,listChanges,requestChange};
+root.AllyPublishingIntake={repostIdentity,resolveRepostFootage,validRepostFootage,driveVideoId,validDriveFileId,listRepostReference,linkRepostFootage,repostReferenceName,originalPostId,indexOriginalCaptions,originalCaptionDraft,captionDraftValue,captionLookupMessage,calendarSourcesPath,validate,authorize,connect,authorizeTemporary,assertIdentity,list,save,storeTrialMaster,listTrials,saveTrial,releaseTrialDraft,trialManifestName,sessionToken,forgetAuthorization,intakeHealth,EMAIL,makeChange,canChange,changeSupported,changeOutcome,hasUnresolvedChange,jobsForSlot,nextProcessingTime,listChanges,requestChange};
 })(typeof window!=="undefined"?window:globalThis);

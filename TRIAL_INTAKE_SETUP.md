@@ -2,9 +2,10 @@
 
 This change extends the existing ERP Content Calendar. Clicking a verified future
 Trial Reel slot awaiting its owner video opens a separate Instagram-only upload
-dialog. Owner sign-in, private Drive authorisation, a current publisher snapshot,
-a valid original Graph media ID, and explicit prior-trial/rights confirmation
-are required. The date and time are taken from the calendar in South African
+dialog. Owner sign-in, private Drive authorisation, a valid original Graph media
+ID, and explicit prior-trial/rights confirmation are required. A current publisher
+snapshot is required to submit to the existing consumer, but not to save a
+private held draft. The date and time are taken from the calendar in South African
 time. A selected Posted script uses its existing permanent ID; no new script or
 registry record is made. An unmatched script stays explicit.
 
@@ -51,8 +52,7 @@ Example (illustrative IDs and hash, not production data):
 `skit_id` is null when no existing script is known. `bytes` is an integer in
 1..300000000. `prior_trial_confirmed: true` means the owner confirms the
 original was never trialled. `scheduled_at` is the exact future UTC instant;
-`created_at` is request creation time, not publishing time. The ERP always
-creates `status: pending`. The personal consumer may update the same private
+`created_at` is request creation time, not publishing time. The ERP creates `status: pending` only when the publisher snapshot is current. The personal consumer may update the same private
 manifest's status to processing, registered, queued, posted, rejected, uncertain,
 missed, failed or cancelled. Do not replace it or delete it on errors. The ERP
 does not infer queue confirmation from this status alone.
@@ -98,12 +98,62 @@ and locked. When no verified ID is supplied the form requires manual entry,
 and the consumer must still verify the original identity. No live sheet
 columns or values have been changed by this branch.
 
+## On-demand publisher refresh and held drafts
+
+The previous ERP refresh read a cached Sheets snapshot and reloaded a hidden
+cross-origin publisher iframe. Reading that sheet does not regenerate the
+publisher state. The frame may be unable to use the private Site authentication
+session. Furthermore, the old bridge stamped every message with receipt time,
+which could falsely make a stale response appear current. The private publisher
+is not accessible from this work account, so its server/bridge implementation
+and live authentication failure could not be inspected.
+
+The form now requests a read-only refresh on open. **Refresh Publisher Status**
+also tries the existing private publisher window when the snapshot is stale
+or absent. The user can authenticate there without closing the upload dialog.
+Both paths use the existing bridge and Sheets read, without changing the
+60-second browser polling interval, adding scheduled tasks, or invoking AI.
+The UI reports stale/unavailable/invalid responses or the actual verified
+timestamp. The publisher's status payload must include its own real
+`checkedAt` (ISO string or epoch milliseconds), authenticated account,
+publishingGranted boolean, and jobs array; older or missing verification
+timestamps do not become fresh just because a message arrived.
+
+If no current snapshot is available, the ERP saves the MP4 and a private
+schema-1 manifest with status `held` under the distinct filename:
+
+    Ally Trial Reel Held Draft trial-{original_media_id}.json
+
+The owner-facing intake list reads both prefixes, checks duplicates even
+against stale known jobs and all private manifests, and labels held records
+as not submitted. The existing consumer must continue to discover only
+`Ally Trial Reel Intake ` and process only pending manifests. Held drafts
+cannot enter that consumer. They retain the original caption, file and slot.
+
+After a genuinely current status arrives, **Release draft for publisher review**
+re-reads the manifest, checks the eligible future calendar slot, script,
+original identity, known publisher jobs, duplicate files/hashes/slots, private
+Drive permissions and MP4 checksum/size. It converts the same held manifest
+in place to the existing pending prefix and status using a single Drive
+multipart PATCH. No new MP4 or additional publishing request is created.
+If freshness expires during an upload, the result is held. If release is
+ambiguous, refresh before any retry. Existing cross-device concurrency limits
+still apply; the consumer must verify live state and claim the canonical job
+exactly once before any scheduling/publication.
+
+Before deployment, the personal account must verify the private publisher
+window actually returns a current authoritative checkedAt and that the
+consumer ignores the held prefix. Test without publishing: select footage,
+edit its caption, refresh, confirm the fields remain intact, save a held draft
+using a safe fixture, then check release with a current status and no
+conflicting jobs. Do not submit a real test publishing request.
+
 ## Tests and release
 
 Run from the repository root:
 
 ```sh
-node --test tests/trial-reels.test.cjs tests/trial-upload-master.test.cjs tests/trial-calendar-intake.test.cjs tests/content-insights.test.cjs
+node --test tests/*.test.cjs tests/relationship-crm.test.js
 ```
 
 These tests use synthetic files and mocked Drive, not live accounts.

@@ -93,12 +93,17 @@ function mockDrive({owner=true,existing=[],failManifest=false,shareMaster=false,
       if(received<total)return response(null,308,{Range:'bytes=0-'+(received-1)});
       return response(commit(sessionMeta,Buffer.concat(parts)));
     }
-    if(opts.method==='POST'){
+    if(opts.method==='POST'||opts.method==='PATCH'){
       const boundary=opts.headers['Content-Type'].split('boundary=')[1];
       const b=Buffer.from(await opts.body.arrayBuffer());
       const separator=Buffer.from('\r\n\r\n'),first=b.indexOf(separator),middle=b.indexOf(Buffer.from('\r\n--'+boundary+'\r\n'),first+4),second=b.indexOf(separator,middle),end=b.lastIndexOf(Buffer.from('\r\n--'+boundary+'--'));
       const meta=JSON.parse(b.subarray(first+4,middle).toString()),payload=b.subarray(second+4,end);
-      const entry=commit(meta,payload);
+      let entry;
+      if(opts.method==='PATCH'){
+        const id=u.pathname.split('/').pop(),prior=files.find(f=>f.id===id);
+        if(!prior)return response({},404);
+        Object.assign(prior,meta,{content:JSON.parse(payload.toString())});entry=prior;
+      }else entry=commit(meta,payload);
       if(failManifest&&meta.mimeType==='application/json')throw Error('Simulated ambiguous manifest response');
       return response(entry);
     }
@@ -106,8 +111,12 @@ function mockDrive({owner=true,existing=[],failManifest=false,shareMaster=false,
       const id=u.pathname.split('/').pop(),found=files.find(f=>f.id===id);return found?response(found.content):response({},404);
     }
     const query=u.searchParams.get('q')||'';
-    const match=query.match(/name (contains|=) '([^']+)'/);
-    const found=files.filter(f=>match&&(match[1]==='='?f.name===match[2]:f.name.includes(match[2])));
+    if(u.pathname.match(/\/files\/[^/]+$/)){
+      const found=files.find(f=>f.id===u.pathname.split('/').pop());
+      return found?response({...found,trashed:false}):response({},404);
+    }
+    const matches=[...query.matchAll(/name (contains|=) '([^']+)'/g)];
+    const found=files.filter(f=>matches.some(match=>match[1]==='='?f.name===match[2]:f.name.includes(match[2])));
     return response({files:found.map(({content,...f})=>f)});
   };
   const sandbox={crypto:webcrypto,fetch,Blob,URLSearchParams,URL,Uint8Array,TrialReels,Headers};
@@ -148,12 +157,11 @@ test('saved and live duplicate original, script, source or slot requests never c
   ])await assert.rejects(()=>d.api.saveTrial('fake-token',args[0],args[1],()=>args[2]),/already|duplicate/i);
   assert.equal(d.files.length,2);
 });
-test('never saves a request for a non-owner, stale status, shared master, or changed slot',async()=>{
+test('never saves a request for a non-owner, shared master, or changed slot',async()=>{
   for(const options of [{owner:false},{shareMaster:true}]){
     const d=mockDrive(options);await assert.rejects(()=>d.api.saveTrial('fake-token',input,file,()=>contextFor()));
     assert.equal(d.files.filter(f=>f.mimeType==='application/json').length,0);
   }
-  const d=mockDrive();await assert.rejects(()=>d.api.saveTrial('fake-token',input,file,()=>contextFor({publisherFresh:false})),/Refresh/);
   let changed=false;const changedDrive=mockDrive({onUpload:()=>{changed=true;}});
   await assert.rejects(()=>changedDrive.api.saveTrial('fake-token',input,file,()=>contextFor(changed?{slot:{...plan,status:'Queued – verified'}}:{})),/unqueued/);
   assert.equal(changedDrive.files.filter(f=>f.mimeType==='application/json').length,0);
@@ -181,4 +189,39 @@ test('conflicting Drive manifests prevent any new request',async()=>{
   const manifest=d.files.find(f=>f.id===job.manifestId);d.files.push({...manifest,id:'duplicate_file_id'});
   await assert.rejects(()=>d.api.listTrials('fake-token'),/Conflicting/);
   await assert.rejects(()=>d.api.saveTrial('fake-token',input,file,()=>contextFor()),/Conflicting/);
+});
+
+test('stale or missing publisher snapshot saves a held private draft, never a discoverable pending intake',async()=>{
+  for(const overrides of [{publisherFresh:false},{publisherFresh:false,jobs:undefined}]){
+    const d=mockDrive(),job=await d.api.saveTrial('fake-token',input,file,()=>contextFor(overrides));
+    assert.equal(job.status,'held');
+    assert.equal(d.files.length,2);
+    assert.match(d.files[1].name,/^Ally Trial Reel Held Draft /);
+    assert.ok(!d.files.some(f=>f.name.startsWith('Ally Trial Reel Intake ')));
+    assert.equal((await d.api.listTrials('fake-token'))[0].status,'held');
+    await assert.rejects(()=>d.api.saveTrial('fake-token',input,file,()=>contextFor(overrides)),/already/);
+    await assert.rejects(()=>d.api.releaseTrialDraft('fake-token',job,()=>contextFor(overrides)),/Refresh/);
+    assert.equal(d.files.length,2);
+  }
+});
+test('a stale snapshot still blocks known duplicate originals and hashes; an expired snapshot during upload yields only a held draft',async()=>{
+  const d=mockDrive();
+  await assert.rejects(()=>d.api.saveTrial('fake-token',input,file,()=>contextFor({publisherFresh:false,jobs:[{originalMediaId:input.originalMediaId}]})),/duplicate/);
+  await assert.rejects(()=>d.api.saveTrial('fake-token',input,file,()=>contextFor({publisherFresh:false,jobs:[{sourceSha256:checksum}]})),/already/);
+  assert.equal(d.files.length,0);
+  let fresh=true;const changed=mockDrive({onUpload:f=>{if(f.mimeType==='video/mp4')fresh=false;}});
+  const job=await changed.api.saveTrial('fake-token',input,file,()=>contextFor({publisherFresh:fresh}));
+  assert.equal(job.status,'held');
+});
+test('release rechecks fresh publisher, slot, duplicate identity and original MP4, then converts the same private draft to pending without reupload',async()=>{
+  const d=mockDrive(),draft=await d.api.saveTrial('fake-token',input,file,()=>contextFor({publisherFresh:false}));
+  await assert.rejects(()=>d.api.releaseTrialDraft('fake-token',draft,()=>contextFor({jobs:[{originalMediaId:input.originalMediaId}]})),/duplicate/);
+  await assert.rejects(()=>d.api.releaseTrialDraft('fake-token',draft,()=>contextFor({slot:{...plan,status:'Queued – verified'}})),/unqueued/);
+  const released=await d.api.releaseTrialDraft('fake-token',draft,()=>contextFor());
+  assert.equal(released.status,'pending');assert.equal(released.manifestId,draft.manifestId);
+  assert.equal(released.drive_file_id,draft.drive_file_id);assert.equal(released.caption,draft.caption);
+  assert.equal(d.files.length,2);assert.match(d.files[1].name,/^Ally Trial Reel Intake /);
+  assert.equal(d.requests.filter(r=>r.opts.method==='PATCH').length,1);
+  assert.equal(d.requests.filter(r=>r.opts.method==='POST').length,2);
+  await assert.rejects(()=>d.api.releaseTrialDraft('fake-token',draft,()=>contextFor()),/changed/);
 });

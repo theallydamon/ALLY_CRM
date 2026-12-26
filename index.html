@@ -28,7 +28,7 @@
 <script src="connection-health.js?v=1"></script>
 <script src="task-files.js?v=3"></script>
 <script src="trial-reels.js?v=3"></script>
-<script src="publishing-intake.js?v=12"></script>
+<script src="publishing-intake.js?v=13"></script>
 <link rel="stylesheet" href="trial-reels.css?v=1" />
 <script src="functions/brand-finance.js?v=20261031-practical"></script>
 <script src="functions/brand-identity.js?v=20261031-practical"></script>
@@ -2720,61 +2720,85 @@ async function refreshTrialHealth(actor){
   }catch{H.observe(actor,"trial",{error:{status:0}});}
 }
 
+// Never use receipt time as proof that the private publisher actually checked its state.
+function trialPublisherTime(value,now=Date.now()){
+  const stamp=value?.checkedAt,time=typeof stamp==="number"?stamp:typeof stamp==="string"?Date.parse(stamp):NaN;
+  return Number.isFinite(time)&&time>0&&time<=now+60000?time:null;
+}
+function trialSnapshotFresh(snapshot,now=Date.now()){
+  const time=trialPublisherTime(snapshot,now);
+  return time!==null&&now-time<=TRIAL_SNAPSHOT_MAX_AGE;
+}
 function useTrialPublisher({onStatus, onError}) {
   const frame = useRef(null), popup = useRef(null), latest = useRef(0), pending = useRef(0);
+  const refreshRef=useRef(()=>{}), refreshTimer=useRef(null), requested=useRef(false), snapshotRef=useRef(null);
   const handlers = useRef({onStatus, onError});
   handlers.current = {onStatus, onError};
   const [snapshot, setSnapshot] = useState(null);
   const [bridgeReady, setBridgeReady] = useState(false);
   const [bridgeRevision, reloadBridge] = useState(0);
+  const [refreshing,setRefreshing]=useState(false),[refreshNote,setRefreshNote]=useState("");
   useEffect(() => {
     const controller = new AbortController();
     let reading = false;
-    const accept = (value, time) => {
+    const finishRefresh=note=>{if(!requested.current)return;requested.current=false;clearTimeout(refreshTimer.current);setRefreshing(false);setRefreshNote(note);};
+    const accept = value => {
+      const time=trialPublisherTime(value);
       if (value?.account !== "theallydamon" || !Array.isArray(value.jobs) ||
-          typeof value.publishingGranted !== "boolean" || !Number.isFinite(time) || time < latest.current) return;
-      latest.current = time;
+          typeof value.publishingGranted !== "boolean" || time===null || time < latest.current) return false;
+      const newer=time>latest.current;
+      latest.current=time;
+      const next={...value,checkedAt:time};
+      snapshotRef.current=next;
       observeTrialHealth(value,time);
-      setSnapshot({...value, checkedAt:time});
-      handlers.current.onStatus?.(value.jobs);
+      setSnapshot(next);
+      if(newer)handlers.current.onStatus?.(value.jobs);
+      if(trialSnapshotFresh(next))finishRefresh("Publisher status verified at "+new Date(time).toLocaleString("en-ZA",{timeZone:"Africa/Johannesburg"})+" SAST.");
+      else if(requested.current)setRefreshNote("The stored snapshot is still stale. Waiting for the authenticated publisher.");
+      return true;
     };
     const receive = ({origin, source, data}) => {
-      if (origin !== TRIAL_PUBLISHER_ORIGIN || (source !== frame.current?.contentWindow && source !== popup.current)) return;
+      if (!source || origin !== TRIAL_PUBLISHER_ORIGIN || (source !== frame.current?.contentWindow && source !== popup.current)) return;
       if (data?.type === "ally-trial-error") {
         pending.current = 0;
         handlers.current.onError?.(data.error);
+        if(requested.current)setRefreshNote("Publisher returned an error. Check the private publisher sign-in.");
       }
       if (data?.type !== "ally-trial-status" || data.data?.account !== "theallydamon") return;
-      pending.current = 0;
-      setBridgeReady(true);
-      accept(data.data, Date.now());
+      if(accept(data.data)){
+        pending.current=0;
+        setBridgeReady(true);
+      }else if(requested.current)setRefreshNote("Publisher reply has no valid verification timestamp. Waiting for a verified snapshot.");
     };
     const readSnapshot = async () => {
       const token = googleTokenManager.getToken();
-      if (!token || reading || document.hidden) return;
+      if (!token){if(requested.current)setRefreshNote("Google Sheets connection unavailable. Waiting for the private publisher.");return;}
+      if (reading || document.hidden) return;
       reading = true;
       try {
         const response = await fetch(TRIAL_SNAPSHOT_URL, {
           signal:controller.signal, headers:{Authorization:"Bearer "+token}, cache:"no-store"
         });
-        if (!response.ok) return;
+        if (!response.ok){if(requested.current)setRefreshNote("Snapshot read failed ("+response.status+"). Check the Google connection or private publisher.");return;}
         const {values = []} = await response.json();
         const [header, ...rows] = values;
-        if (!header?.[0]) return;
+        if (!header?.[0]) throw Error("Missing snapshot");
         const value = JSON.parse(header[0]);
         const jobs = rows.filter(row => row[0]).map(row => JSON.parse(row[0]));
-        if (!controller.signal.aborted) accept({...value, jobs}, Date.parse(value.checkedAt));
-      } catch {} finally { reading = false; }
+        if (!controller.signal.aborted) accept({...value,jobs});
+      } catch {if(!controller.signal.aborted&&requested.current)setRefreshNote("Could not read the stored publisher snapshot. Waiting for the private publisher.");}
+      finally { reading = false; }
     };
-    const refresh = () => {
+    const refresh = (force=false) => {
       if (document.hidden) return;
       if (pending.current && Date.now()-pending.current > 15000) {
         pending.current = 0;
         handlers.current.onError?.("The publishing change could not be confirmed. Check the calendar before trying again.");
       }
-      if (!pending.current && (!popup.current || popup.current.closed)) reloadBridge(count => count+1);
+      if (!pending.current && (force===true||!popup.current||popup.current.closed)) reloadBridge(count=>count+1);
       readSnapshot();
     };
+    refreshRef.current=refresh;
     window.addEventListener("message", receive);
     window.addEventListener("focus", refresh);
     window.addEventListener("online", refresh);
@@ -2785,6 +2809,8 @@ function useTrialPublisher({onStatus, onError}) {
     return () => {
       controller.abort();
       clearInterval(timer);
+      clearTimeout(refreshTimer.current);
+      refreshRef.current=()=>{};
       unsubscribe();
       window.removeEventListener("message", receive);
       window.removeEventListener("focus", refresh);
@@ -2792,19 +2818,34 @@ function useTrialPublisher({onStatus, onError}) {
       document.removeEventListener("visibilitychange", refresh);
     };
   }, []);
-  const openBridge = () => { popup.current = window.open(TRIAL_PUBLISHER_ORIGIN+"/trials","ally-trial-publishing","width=760,height=700"); };
+  const openBridge = () => { popup.current = window.open(TRIAL_PUBLISHER_ORIGIN+"/trials","ally-trial-publishing","width=760,height=700"); return popup.current; };
+  const refreshStatus=(interactive=false)=>{
+    if(fbAuth?.currentUser?.email?.toLowerCase()!=="theallydamon@gmail.com")return;
+    if(pending.current){setRefreshNote("A publishing change is awaiting confirmation. Wait before refreshing.");return;}
+    // The top-level publisher uses its own authenticated session; a hidden
+    // cross-origin frame may not have access to it. Open only on a real click.
+    const blocked=interactive&&!trialSnapshotFresh(snapshotRef.current)&&!openBridge();
+    requested.current=true;setRefreshing(true);setRefreshNote(blocked?"Popup blocked. Allow the private publisher popup and try again.":"Checking publisher status…");
+    clearTimeout(refreshTimer.current);
+    refreshTimer.current=setTimeout(()=>{
+      requested.current=false;setRefreshing(false);
+      setRefreshNote(trialSnapshotFresh(snapshotRef.current)?"Last verified snapshot is available; no newer publisher response was received.":"No fresh publisher response. Open the private publisher to sign in, then refresh. You can save a held draft without scheduling.");
+    },15000);
+    refreshRef.current(true);
+  };
   const command = (action, input) => {
     const target = popup.current && !popup.current.closed ? popup.current : frame.current?.contentWindow;
     if (!target || !bridgeReady) {
       openBridge();
       return false;
     }
+    if(!trialSnapshotFresh(snapshotRef.current)||!snapshotRef.current.publishingGranted||snapshotRef.current.publishingBlock)return false;
     pending.current = Date.now();
-    target.postMessage({type:"ally-trial-command", action, input}, TRIAL_PUBLISHER_ORIGIN);
+    target.postMessage({type:"ally-trial-command",action,input},TRIAL_PUBLISHER_ORIGIN);
     return true;
   };
-  return {snapshot, openBridge, command, frame:<iframe hidden ref={frame} title="Private Trial Reel publisher"
-    src={bridgeRevision ? TRIAL_PUBLISHER_ORIGIN+"/trials/bridge?refresh="+bridgeRevision : undefined}/>};
+  return {snapshot,openBridge,command,refreshStatus,refreshing,refreshNote,frame:<iframe hidden ref={frame} title="Private Trial Reel publisher"
+    src={bridgeRevision?TRIAL_PUBLISHER_ORIGIN+"/trials/bridge?refresh="+bridgeRevision:undefined}/>};
 }
 
 const PERFORMANCE_METRICS = {views:"Views", shares:"Shares", likes:"Likes", saved:"Saves", comments:"Comments", follows:"Followers gained", reach:"Accounts reached (per upload)", watchMinutes:"Watch time (minutes)"};
@@ -3107,6 +3148,7 @@ function trialCalendarState(item,now=Date.now()) {
   return overdue?{colour:"missed",label:"Missed deadline"}:{colour:"needs-upload",label:"Planned"};
 }
 function calendarPlanState(entry,now=Date.now()){
+  if(entry.trialIntakeHeld)return {colour:"incomplete",label:"Held draft · not submitted"};
   if(entry.trialIntakePending)return {colour:"incomplete",label:"Pending publisher confirmation"};
   if(entry.planUnverified)return {colour:"incomplete",label:"Schedule unverified"};
   const trial=entry.kind==="Trial Reel",status=String(entry.status||"");
@@ -3307,7 +3349,7 @@ const TRIAL_INTAKE_CACHE="ally-trial-intake-preview-v1";
 function trialIntakeOwner(){const owner=window.AllyPublishingIntake?.EMAIL;return !!owner&&fbAuth?.currentUser?.email?.toLowerCase()===owner;}
 function readTrialIntakeCache(){try{if(!trialIntakeOwner())return [];const rows=JSON.parse(localStorage.getItem(TRIAL_INTAKE_CACHE)||"[]");return Array.isArray(rows)?rows:[];}catch{return [];}}
 function cacheTrialIntake(rows){try{if(trialIntakeOwner())localStorage.setItem(TRIAL_INTAKE_CACHE,JSON.stringify(rows.map(({job_id,original_media_id,original_url,source_sha256,scheduled_at,skit_id,drive_file_id,status,manifestId,title})=>({job_id,original_media_id,original_url,source_sha256,scheduled_at,skit_id,drive_file_id,status,manifestId,title}))));}catch{}}
-function TrialUploadIntake({slot,scripts,requests,onRows,onSaved,onClose,getContext,publisherFresh,onManage,originalCaptions}){
+function TrialUploadIntake({slot,scripts,requests,onRows,onSaved,onClose,getContext,publisherFresh,onManage,originalCaptions,refreshPublisher,publisherRefreshing,publisherRefreshNote}){
   const A=window.AllyPublishingIntake,T=window.TrialReels,owner=trialIntakeOwner();
   const postedScripts=scripts.filter(s=>s.status==="Posted");
   const [skitId,setSkitId]=useState(()=>{const matching=postedScripts.filter(s=>publishingTitleKey(s.title)===publishingTitleKey(slot.title));return matching.length===1?matching[0].id:"";});
@@ -3318,26 +3360,26 @@ function TrialUploadIntake({slot,scripts,requests,onRows,onSaved,onClose,getCont
   const caption=A.captionDraftValue(editedCaption,originalSuggestion);
   useEffect(()=>{if(!file){setPreview("");return;}const url=URL.createObjectURL(file);setPreview(url);return ()=>URL.revokeObjectURL(url);},[file]);
   const request=T.requestForSlot(slot,requests);
-  const authoritative=request&&publisherFresh?(getContext().jobs||[]).find(j=>j.id===request.job_id&&j.originalMediaId===request.original_media_id&&j.sourceSha256===request.source_sha256):null;
+  const authoritative=request&&request.status!=="held"&&publisherFresh?(getContext().jobs||[]).find(j=>j.id===request.job_id&&j.originalMediaId===request.original_media_id&&j.sourceSha256===request.source_sha256):null;
   const refresh=async(temporary=false)=>{if(busyRef.current||!owner)return;busyRef.current=true;setBusy(true);setError("");try{const token=await (temporary?A.authorizeTemporary(GOOGLE_CLIENT_ID):A.connect(GOOGLE_CLIENT_ID));onRows(await A.listTrials(token));setMessage("Private Trial Reel requests refreshed.");}catch(e){setError(e.message);}finally{busyRef.current=false;setBusy(false);}};
   const submit=async e=>{e.preventDefault();if(busyRef.current||!owner||request)return;busyRef.current=true;setBusy(true);setError("");setMessage("");
     try{
-      if(!getContext().publisherFresh)throw Error("Wait for a current publisher status before saving.");
       const input={skitId,originalMediaId,caption,confirmed};
-      const c=getContext();T.prepareDirectUpload(c.slot,input,file,c.scripts,c.items,c.jobs);
+      const c=getContext();T.prepareDirectUpload(c.slot,input,file,c.scripts,c.items,c.jobs||[]);
       const token=await A.authorize(GOOGLE_CLIENT_ID);
       const saved=await A.saveTrial(token,input,file,getContext,setMessage);
-      onSaved(saved);setFile(null);setMessage("Private video and request saved. Pending publisher confirmation; nothing has been scheduled.");
+      onSaved(saved);setFile(null);setMessage(saved.status==="held"?"Private video and held draft saved. Refresh publisher status and release the draft when verified. Nothing has been scheduled.":"Private video and request saved. Pending publisher confirmation; nothing has been scheduled.");
     }catch(e){setError(e.message);setMessage("");}finally{busyRef.current=false;setBusy(false);}
   };
+  const release=async()=>{if(busyRef.current||!owner||request?.status!=="held")return;busyRef.current=true;setBusy(true);setError("");setMessage("");try{const token=await A.authorize(GOOGLE_CLIENT_ID);const saved=await A.releaseTrialDraft(token,request,getContext);onSaved(saved);setMessage("Held draft released for publisher review. Nothing has been scheduled by the ERP.");}catch(e){setError(e.message);}finally{busyRef.current=false;setBusy(false);}};
   return <div className="tr-overlay"><section className="tr-dialog" role="dialog" aria-modal="true" aria-label="Trial Reel upload">
     <div className="tr-heading"><h2>{slot.title}</h2><button type="button" disabled={busy} onClick={onClose}>Close</button></div>
     <p><strong>Instagram Trial Reel · {slot.date} · {slot.time} SAST</strong></p>
     <p className="tr-muted">Manual graduation · No automatic sharing with followers or other platforms.</p>
     {slot.url&&<a href={slot.url} target="_blank" rel="noopener noreferrer">Original Instagram Reel</a>}
     {!owner?<p className="tr-error" role="alert">Sign in with your personal creator account.</p>:<>
-      {request?<section className="tr-card"><h3>{authoritative?(authoritative.status==="posted"?"Posted (publisher verified)":authoritative.status==="scheduled"?"Queued (publisher verified)":authoritative.status==="cancelled"?"Cancelled (publisher verified)":String(authoritative.status||"Awaiting confirmation")):"Pending publisher confirmation"}</h3>
-        <p className="tr-muted">Request status: {request.status}. Do not upload again. The private publisher confirms the schedule separately.</p>{authoritative&&<button type="button" onClick={()=>onManage(authoritative.id)}>Open publishing details / controls</button>}
+      {request?<section className="tr-card"><h3>{request.status==="held"?"Held draft · not submitted":authoritative?(authoritative.status==="posted"?"Posted (publisher verified)":authoritative.status==="scheduled"?"Queued (publisher verified)":authoritative.status==="cancelled"?"Cancelled (publisher verified)":String(authoritative.status||"Awaiting confirmation")):"Pending publisher confirmation"}</h3>
+        <p className="tr-muted">Request status: {request.status}. Do not upload again. The private publisher confirms the schedule separately.</p>{request.status==="held"&&<><p className="tr-muted">The footage is saved privately. Release only after publisher status is verified.</p><button type="button" disabled={busy||!publisherFresh} onClick={release}>Release draft for publisher review</button></>}{authoritative&&<button type="button" onClick={()=>onManage(authoritative.id)}>Open publishing details / controls</button>}
         {/^[-\w]{10,200}$/.test(request.drive_file_id||"")&&<iframe className="tr-video" title="Private Trial Reel master preview" src={"https://drive.google.com/file/d/"+encodeURIComponent(request.drive_file_id)+"/preview"} allow="fullscreen" referrerPolicy="no-referrer"/>}
         {authoritative?.scheduledAt&&<p>Publisher time: {new Date(authoritative.scheduledAt).toLocaleString("en-ZA",{timeZone:"Africa/Johannesburg"})} SAST</p>}{typeof (authoritative?.caption??request.caption)==="string"&&<p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{authoritative?.caption??request.caption}</p>}
       </section>:T.isDirectUploadSlot(slot)?<form onSubmit={submit} className="tr-actions" style={{display:"grid",gap:10}}>
@@ -3350,10 +3392,11 @@ function TrialUploadIntake({slot,scripts,requests,onRows,onSaved,onClose,getCont
         <label>Original MP4 master · up to 300 MB<input type="file" accept=".mp4,video/mp4" required disabled={busy} onChange={e=>{setFile(e.target.files?.[0]||null);setConfirmed(false);}}/></label>
         {preview&&<section aria-label="Trial Reel preview" className="tr-card"><video src={preview} controls playsInline preload="metadata" style={{width:"100%",maxHeight:"55vh",background:"#000",borderRadius:10}}/><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{caption}</p></section>}
         <label className="tr-check"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} required disabled={busy}/>The original ID, selected skit and video match this slot, I have the rights, and this video has never been trialled.</label>
-        {!publisherFresh&&<p className="tr-muted" role="status">Waiting for a current private publisher snapshot. Reopen the calendar if needed.</p>}
-        <button type="submit" disabled={busy||!publisherFresh||!confirmed||!file||(originalCaptions?.status==="loading"&&!caption)}>{busy?"Saving…":"Save Trial Reel request"}</button>
+        {!publisherFresh&&<p className="tr-muted" role="status">Publisher status is stale or unavailable. You can save a private held draft now; it cannot be scheduled until released after verification.</p>}
+        <button type="submit" disabled={busy||!confirmed||!file||(originalCaptions?.status==="loading"&&!caption)}>{busy?"Saving…":publisherFresh?"Save Trial Reel request":"Save private held draft"}</button>
       </form>:<p className="tr-muted">This is not an eligible new upload slot. Review the existing calendar or publisher status.</p>}
-      <div className="tr-actions"><button type="button" disabled={busy} onClick={()=>refresh()}>Connect Drive / refresh requests</button>{!A.sessionToken()&&<button type="button" disabled={busy} onClick={()=>refresh(true)}>Use temporary Google session</button>}</div>
+      <div className="tr-actions"><button type="button" disabled={publisherRefreshing||busy} onClick={()=>refreshPublisher(true)}>{publisherRefreshing?"Refreshing publisher…":"Refresh Publisher Status"}</button><button type="button" disabled={busy} onClick={()=>refresh()}>Connect Drive / refresh requests</button>{!A.sessionToken()&&<button type="button" disabled={busy} onClick={()=>refresh(true)}>Use temporary Google session</button>}</div>
+      {publisherRefreshNote&&<p className="tr-muted" role="status">{publisherRefreshNote}</p>}
     </>}
     {message&&<p role="status">{message}</p>}{error&&<p className="tr-error" role="alert">{error}</p>}
   </section></div>;
@@ -3446,7 +3489,7 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
     onError: detail => { setMessage(''); setError(detail || 'The publisher could not confirm the change.'); }
   });
   const snapshot = publisherBridge.snapshot;
-  const publisherFresh = snapshot && Date.now()-snapshot.checkedAt <= TRIAL_SNAPSHOT_MAX_AGE;
+  const publisherFresh = trialSnapshotFresh(snapshot);
   useEffect(()=>{if(trialChange&&T.trialChangeConfirmed(trialChange,snapshot)){trialChangeLock.current=false;setTrialChange(null);try{sessionStorage.removeItem("ally-trial-pending-change");}catch{}setError("");setMessage("Change confirmed by the private Trial Reel publisher.");}},[snapshot,trialChange]);
   const sendTrialChange=(item,action,input)=>{if(!trialIntakeOwner()||trialChange||trialChangeLock.current)throw Error("A previous change needs publisher confirmation. Do not retry an ambiguous request.");const change=T.trialChange(item,snapshot,action,input);if(!publisherBridge.command(change.command,change.desired))throw Error("Private publisher opened. Wait for authentication before submitting.");trialChangeLock.current=true;setTrialChange(change);try{sessionStorage.setItem("ally-trial-pending-change",JSON.stringify(change));}catch{}setMessage("Change sent. Awaiting exact publisher confirmation.");};
   const trialContext=useRef(null);
@@ -3454,11 +3497,11 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
   const getTrialContext=id=>{
     const c=trialContext.current,row=c.contentPlan.find(r=>r.id===id);
     return {slot:row?{...row,planUnverified:c.planState!=="ready"}:null,scripts:c.scripts,items:c.items,jobs:c.snapshot?.jobs,
-      publisherFresh:!!c.snapshot&&Date.now()-c.snapshot.checkedAt<=TRIAL_SNAPSHOT_MAX_AGE};
+      publisherFresh:trialSnapshotFresh(c.snapshot)};
   };
   const openCalendarSlot=entry=>{
     if(entry.kind!=="Trial Reel"){setIntakeOpen(entry);return;}
-    if(T.requestForSlot(entry,trialRequests)||T.isDirectUploadSlot(entry))setTrialIntakeOpen(entry);
+    if(T.requestForSlot(entry,trialRequests)||T.isDirectUploadSlot(entry)){setTrialIntakeOpen(entry);publisherBridge.refreshStatus();}
     else setPlanDetail(entry);
   };
   const publisher = {granted:publisherFresh && snapshot.publishingGranted && !snapshot.publishingBlock};
@@ -3509,13 +3552,13 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
     if(!byDay.has(entry.date)) byDay.set(entry.date,[]);
     const planUnverified=planState!=="ready"&&mainPlanState(entry.status)!=="published"&&!/^Published – verified$/i.test(entry.status);
     const request=trialIntakeOwner()?T.requestForSlot(entry,trialRequests):null;
-    const pending=request&&!(publisherFresh&&T.confirmedRequest(request,snapshot.jobs));
-    byDay.get(entry.date).push({entry:{...entry,planUnverified,trialIntakePending:!!pending},time:entry.time});
+    const pending=request&&!(request.status!=="held"&&publisherFresh&&T.confirmedRequest(request,snapshot.jobs));
+    byDay.get(entry.date).push({entry:{...entry,planUnverified,trialIntakePending:!!pending,trialIntakeHeld:request?.status==="held"},time:entry.time});
   }
   for (const events of byDay.values()) events.sort((a,b)=>a.time.localeCompare(b.time));
   return <section className="tr-root creator-trials" aria-label="Content Calendar">
     {publisherBridge.frame}
-    {trialIntakeOpen&&<TrialUploadIntake originalCaptions={originalCaptions} slot={trialIntakeOpen} scripts={scripts} requests={trialRequests} onRows={acceptTrialRequests} onSaved={savedTrialRequest} onClose={()=>setTrialIntakeOpen(null)} getContext={()=>getTrialContext(trialIntakeOpen.id)} publisherFresh={!!publisherFresh} onManage={id=>{const item=items.find(i=>i.publishingJobId===id);if(item){setTrialIntakeOpen(null);setFocus(item.id);}else setError("Wait for the publisher job to sync into the calendar.");}}/>}
+    {trialIntakeOpen&&<TrialUploadIntake originalCaptions={originalCaptions} refreshPublisher={publisherBridge.refreshStatus} publisherRefreshing={publisherBridge.refreshing} publisherRefreshNote={publisherBridge.refreshNote} slot={trialIntakeOpen} scripts={scripts} requests={trialRequests} onRows={acceptTrialRequests} onSaved={savedTrialRequest} onClose={()=>setTrialIntakeOpen(null)} getContext={()=>getTrialContext(trialIntakeOpen.id)} publisherFresh={!!publisherFresh} onManage={id=>{const item=items.find(i=>i.publishingJobId===id);if(item){setTrialIntakeOpen(null);setFocus(item.id);}else setError("Wait for the publisher job to sync into the calendar.");}}/>}
     {intakeOpen&&<PublishingIntake originalCaptions={originalCaptions} trialItems={items} trialJobs={snapshot?.jobs||[]} trialRequests={trialRequests} scripts={scripts} initial={{...intakeOpen,tiktokSource:tiktokFor(intakeOpen.url)}} onSaved={job=>{setContentPlan(rows=>rows.map(row=>row.date===job.date&&row.kind===(job.kind==="fresh"?"Fresh skit":"Regular repost")?{...row,title:job.title,scriptId:job.skitId,status:"Uploaded – scheduling incomplete",ready:false}:row));if(job.kind==="fresh"&&job.skitId)setData(current=>({...current,content:{...current.content,items:(current.content?.items||[]).map(item=>item.id===job.skitId&&isPublishingScript(item)&&(!item.scheduledFor||item.schedOff||String(item.scheduledFor).slice(0,10)===job.date)?{...item,scheduledFor:job.date,schedOff:false}:item)}}));}} onClose={()=>setIntakeOpen(null)}/>}
     <header className="creator-workspace">
       <div><span className="creator-status" data-live={publisherLive} title={publisherHint}>{publisherLabel}</span><h2 className="creator-title">Content Calendar</h2></div>
