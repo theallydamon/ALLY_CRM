@@ -202,7 +202,7 @@ function authorizeTemporary(clientId){
 }
 async function api(token,url,options={}){
   let response;try{response=await fetch(url,{...options,headers:{Authorization:"Bearer "+token,...options.headers}});}catch(e){intakeEvidence={...intakeEvidence,error:{status:0}};throw e;}
-  if(!response.ok){intakeEvidence={...intakeEvidence,error:{status:response.status}};if(response.status===401)invalidateToken(token);throw Error("Google Drive request failed ("+response.status+"). Reconnect or check the intake before retrying.");}
+  if(!response.ok){intakeEvidence={...intakeEvidence,error:{status:response.status}};if(response.status===401)invalidateToken(token);throw Object.assign(Error("Google Drive request failed ("+response.status+"). Reconnect or check the intake before retrying."),{status:response.status});}
   return response.json();
 }
 async function assertIdentity(token){
@@ -232,11 +232,37 @@ async function list(token){
 async function verifyRepostMaster(token,source){
   const id=driveVideoId(typeof source==="string"?source:source?.driveFileId);
   if(!id)throw Error("Enter the existing private Google Drive video link or file ID.");
-  const file=secure(await api(token,DRIVE+"/files/"+encodeURIComponent(id)+"?fields="+encodeURIComponent(fields+",trashed")));
+  let file;
+  try{file=secure(await api(token,DRIVE+"/files/"+encodeURIComponent(id)+"?fields="+encodeURIComponent(fields+",trashed")));}
+  catch(e){if(e.status===404)throw Object.assign(Error("Drive cannot access this existing file (404). Use Allow access to retained MP4 to select the same private file in Google Drive; no reupload or sharing change is needed. If it is missing, check the owner account."),{status:404});throw e;}
   const verified=footageSource(file.id,file.sha256Checksum,Number(file.size));
   if(file.id!==id||file.trashed!==false||file.mimeType!=="video/mp4"||!verified)throw Error("The existing file is not a verified private MP4.");
   if(typeof source!=="string"&&(!source||source.sha256!==verified.sha256||source.bytes!==verified.bytes))throw Error("The existing master checksum or size no longer matches. Review the video before linking.");
   return verified;
+}
+// Google Picker grants the existing drive.file scope access to one selected file.
+async function authorizeRetainedMaster(token,source,{appId,apiKey}){
+  await assertIdentity(token);
+  const expected=driveVideoId(typeof source==="string"?source:source?.driveFileId);
+  if(!expected||!/^\d+$/.test(appId||"")||!apiKey)throw Error("Choose the exact existing Drive file; Picker must be configured.");
+  if(!root.gapi){
+    await new Promise((resolve,reject)=>{const script=root.document.createElement("script");script.src="https://apis.google.com/js/api.js";script.onload=resolve;script.onerror=()=>reject(Error("Google Picker could not load."));root.document.head.appendChild(script);});
+  }
+  if(!root.google?.picker)await new Promise((resolve,reject)=>root.gapi.load("picker",{callback:resolve,onerror:()=>reject(Error("Google Picker could not load.")),timeout:15000,ontimeout:()=>reject(Error("Google Picker timed out."))}));
+  const P=root.google.picker;
+  await new Promise((resolve,reject)=>{
+    const view=new P.DocsView(P.ViewId.DOCS).setMimeTypes("video/mp4").setIncludeFolders(false).setSelectFolderEnabled(false);
+    const picker=new P.PickerBuilder().addView(view).setOAuthToken(token).setDeveloperKey(apiKey).setAppId(appId).setOrigin(root.location.origin).setTitle("Select the exact retained private MP4").setCallback(data=>{
+      if(data.action===P.Action.CANCEL)reject(Error("File selection cancelled. No request was saved."));
+      if(data.action===P.Action.PICKED){
+        const chosen=data.docs||[];
+        if(chosen.length!==1||chosen[0].id!==expected)reject(Error("That is not the retained file. Select the exact original MP4."));
+        else resolve();
+      }
+    }).build();
+    picker.setVisible(true);
+  });
+  return verifyRepostMaster(token,source);
 }
 async function listRepostReference(token,slot){
   await assertIdentity(token);
@@ -545,5 +571,5 @@ async function requestChange(token,job,action,input){
   };
   try{if(root.navigator?.locks?.request)return await root.navigator.locks.request("ally-main-change",{ifAvailable:true},lock=>{if(!lock)throw Error("Another publishing change is being saved in another tab.");return run();});return await run();}finally{changeSaving=false;}
 }
-root.AllyPublishingIntake={repostIdentity,resolveRepostFootage,validRepostFootage,driveVideoId,validDriveFileId,listRepostReference,linkRepostFootage,repostReferenceName,originalPostId,indexOriginalCaptions,originalCaptionDraft,captionDraftValue,captionLookupMessage,calendarSourcesPath,validate,authorize,connect,authorizeTemporary,assertIdentity,list,save,storeTrialMaster,listTrials,saveTrial,releaseTrialDraft,trialManifestName,sessionToken,forgetAuthorization,intakeHealth,EMAIL,makeChange,canChange,changeSupported,changeOutcome,hasUnresolvedChange,jobsForSlot,nextProcessingTime,listChanges,requestChange};
+root.AllyPublishingIntake={repostIdentity,resolveRepostFootage,authorizeRetainedMaster,validRepostFootage,driveVideoId,validDriveFileId,listRepostReference,linkRepostFootage,repostReferenceName,originalPostId,indexOriginalCaptions,originalCaptionDraft,captionDraftValue,captionLookupMessage,calendarSourcesPath,validate,authorize,connect,authorizeTemporary,assertIdentity,list,save,storeTrialMaster,listTrials,saveTrial,releaseTrialDraft,trialManifestName,sessionToken,forgetAuthorization,intakeHealth,EMAIL,makeChange,canChange,changeSupported,changeOutcome,hasUnresolvedChange,jobsForSlot,nextProcessingTime,listChanges,requestChange};
 })(typeof window!=="undefined"?window:globalThis);
