@@ -28,7 +28,7 @@
 <script src="connection-health.js?v=1"></script>
 <script src="task-files.js?v=3"></script>
 <script src="trial-reels.js?v=3"></script>
-<script src="publishing-intake.js?v=13"></script>
+<script src="publishing-intake.js?v=14"></script>
 <link rel="stylesheet" href="trial-reels.css?v=1" />
 <script src="functions/brand-finance.js?v=20261031-practical"></script>
 <script src="functions/brand-identity.js?v=20261031-practical"></script>
@@ -3334,7 +3334,7 @@ function PublishingIntake({scripts, onClose, onSaved=()=>{}, initial={}, origina
         {changeEditor?.job.manifestId===j.manifestId&&<form className="tr-card" onSubmit={submitChange}>
           <h3>{changeLabel(changeEditor)}</h3><p>Applies to all four platforms. Earliest processing: {changeTime(new Date(A.nextProcessingTime()).toISOString())} SAST. Not instant; verify the actual platform state before relying on the change.</p>
           {changeEditor.action==="caption"&&<label>New caption<textarea value={changeEditor.caption} maxLength={1800} required rows={3} onChange={e=>setChangeEditor({...changeEditor,caption:e.target.value,confirmed:false})}/></label>}
-          {changeEditor.action==="reschedule"&&<label>New date · {changeEditor.job.kind==="regular"?"Sunday":"Monday or Thursday"}, 18:00 SAST<input type="date" required value={changeEditor.date} onChange={e=>setChangeEditor({...changeEditor,date:e.target.value,confirmed:false})}/></label>}
+          {changeEditor.action==="reschedule"&&<label>New date · {changeEditor.job.kind==="regular"?"Saturday":"Monday or Thursday"}, 18:00 SAST<input type="date" required value={changeEditor.date} onChange={e=>setChangeEditor({...changeEditor,date:e.target.value,confirmed:false})}/></label>}
           {changeEditor.action==="cancel"&&<p>The video and script will be retained; only future publication is to be stopped. For urgent cancellation use the actual platforms.</p>}
           <label className="tr-check"><input type="checkbox" required checked={changeEditor.confirmed} onChange={e=>setChangeEditor({...changeEditor,confirmed:e.target.checked})}/>I confirm this change across all four platforms.</label>
           <div className="tr-actions"><button type="submit" disabled={busy||!changeEditor.confirmed}>Submit change request</button><button type="button" disabled={busy} onClick={()=>setChangeEditor(null)}>Back</button></div>

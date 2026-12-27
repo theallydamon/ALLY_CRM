@@ -128,7 +128,7 @@ function validate(input, file, today=localDate()){
   const d=new Date(date+"T12:00:00Z");
   if(!Number.isFinite(+d)||d.toISOString().slice(0,10)!==date)throw Error("Choose a valid date.");
   if(kind==="fresh"&&![1,4].includes(d.getUTCDay()))throw Error("Fresh skits go out on Mondays and Thursdays.");
-  if(kind==="regular"&&d.getUTCDay()!==0)throw Error("Regular hit reposts go out on Sundays.");
+  if(kind==="regular"&&d.getUTCDay()!==6)throw Error("Regular hit reposts go out on Saturdays.");
   if(!["fresh","regular"].includes(kind))throw Error("Use the existing Trial Reel workflow for trials.");
   if(kind==="fresh"&&!String(input.skitId||"").trim())throw Error("Select the existing CRM script for this fresh skit.");
   const originalUrl=String(input.originalUrl||"").trim();
@@ -500,7 +500,7 @@ function makeChange(job,action,input={},allJobs=[],now=Date.now()){
   }
   if(action==="reschedule"){
     const date=String(input.date||""),d=new Date(date+"T12:00:00Z");
-    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(+d)||d.toISOString().slice(0,10)!==date||!(job.kind==="regular"?[0]:[1,4]).includes(d.getUTCDay())||date===job.date)throw Error(job.kind==="regular"?"Choose a different Sunday repost slot.":"Choose a different Monday or Thursday fresh slot.");
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(+d)||d.toISOString().slice(0,10)!==date||!(job.kind==="regular"?[6]:[1,4]).includes(d.getUTCDay())||date===job.date)throw Error(job.kind==="regular"?"Choose a different Saturday repost slot.":"Choose a different Monday or Thursday fresh slot.");
     if(allJobs.some(j=>j.id!==job.id&&j.date===date&&j.status!=="cancelled"))throw Error("That slot already has another publishing request.");
     desired.date=date;desired.dueAt=new Date(date+"T18:00:00+02:00").toISOString();
     if(Date.parse(desired.dueAt)<cutoff)throw Error("The new slot is too close to processing.");

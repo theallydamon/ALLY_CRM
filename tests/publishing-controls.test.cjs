@@ -21,13 +21,13 @@ test('non-owner cannot reuse or initiate persistent authorization',async()=>{
  assert.equal(api.sessionToken(),null);await assert.rejects(api.authorize('id'),/personal creator/);
  await assert.rejects(api.connect('id'),/personal creator/);
 });
-test('fresh change remains compatible, regular change requires explicit consumer support and Sunday slot',()=>{
- const api=setup(), regular={...fresh,kind:'regular',date:'2027-01-03',dueAt:'2027-01-03T16:00:00Z',platforms:Object.fromEntries(Object.entries(platforms).map(([p,v])=>[p,{...v,dueAt:'2027-01-03T16:00:00Z'}]))};
+test('fresh change remains compatible, regular change requires explicit consumer support and Saturday slot',()=>{
+ const api=setup(), regular={...fresh,kind:'regular',date:'2027-01-02',dueAt:'2027-01-02T16:00:00Z',platforms:Object.fromEntries(Object.entries(platforms).map(([p,v])=>[p,{...v,dueAt:'2027-01-02T16:00:00Z'}]))};
  assert.throws(()=>api.makeChange(regular,'cancel',{},[],now),/not verified/);
  regular.changeCapabilities={schema:1,actions:['caption','reschedule']};
  assert.match(api.makeChange(regular,'caption',{caption:'New'},[],now).desired.caption,/Title \(rep\)$/);
- assert.throws(()=>api.makeChange(regular,'reschedule',{date:'2027-01-04'},[],now),/Sunday/);
- assert.equal(api.makeChange(regular,'reschedule',{date:'2027-01-10'},[],now).desired.dueAt,'2027-01-10T16:00:00.000Z');
+ assert.throws(()=>api.makeChange(regular,'reschedule',{date:'2027-01-04'},[],now),/Saturday/);
+ assert.equal(api.makeChange(regular,'reschedule',{date:'2027-01-09'},[],now).desired.dueAt,'2027-01-09T16:00:00.000Z');
  assert.throws(()=>api.makeChange(regular,'cancel',{},[],now),/not verified/);
  assert.equal(api.makeChange(fresh,'cancel',{},[],now).status,'requested');
 });

@@ -42,9 +42,10 @@ test('hit repost prefill retains body and existing validator adds the title and 
    const index=A.indexOriginalCaptions([header,row('Exact123',stored)]);
    const caption=A.originalCaptionDraft(index,url('Exact123'),title,'regular');
    assert.equal(caption.replaceAll('\r\n','\n'),body);
-   const job=A.validate({title,caption,date:'2030-01-06',kind:'regular',originalUrl:url('Exact123'),confirmed:true},video,'2030-01-01');
+   const job=A.validate({title,caption,date:'2030-01-05',kind:'regular',originalUrl:url('Exact123'),confirmed:true},video,'2030-01-01');
    assert.equal(job.caption.replaceAll('\r\n','\n'),body+sep+title+' (rep)');
    assert.equal(job.kind,'regular');
+   assert.throws(()=>A.validate({title,caption,date:'2030-01-06',kind:'regular',originalUrl:url('Exact123'),confirmed:true},video,'2030-01-01'),/Saturdays/);
  }
 });
 test('a full stored trial caption is preserved without adding another footer',()=>{

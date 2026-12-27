@@ -30,7 +30,7 @@ earliestProcessingAt, status:"requested", ownerConfirmed:true`.
 tiktok, youtube, facebook). `desired`: caption for caption edits; date and UTC
 dueAt for reschedule; empty object for cancel. Existing four-platform processing
 window and 4-hour lead time preserved. Fresh slots Monday/Thursday, regular
-Sunday, all 18:00 SAST. Repost suffix preserved.
+Saturday, all 18:00 SAST. Trial Reels Tuesday/Wednesday/Sunday, with owner-approved exceptions. Repost suffix preserved.
 Consumer must re-read current job and compare base identity, IDs and schedule,
 validate rights and slot, claim request atomically, verify each platform result,
 and never blindly retry an uncertain mutation or publish anew. Update the

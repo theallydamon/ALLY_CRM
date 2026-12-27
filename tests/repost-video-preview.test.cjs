@@ -98,7 +98,7 @@ test('private ownership, exact checksum, confirmation and nontrashed file are re
 });
 test('a new planned repost can explicitly reuse verified footage with no video upload; fresh upload cannot reuse it',async()=>{
  const d=mockDrive();
- const input={title:slot.title,caption:'Caption',date:'2030-01-06',kind:'regular',originalUrl:slot.url,confirmed:true};
+ const input={title:slot.title,caption:'Caption',date:'2030-01-05',kind:'regular',originalUrl:slot.url,confirmed:true};
  const job=await d.api.save('token',input,null,()=>{},master);
  assert.equal(job.driveFileId,master.driveFileId);
  assert.equal(job.sha256,master.sha256);
