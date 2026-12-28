@@ -127,7 +127,8 @@ function validate(input, file, today=localDate()){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<today)throw Error("Choose a future publishing date.");
   const d=new Date(date+"T12:00:00Z");
   if(!Number.isFinite(+d)||d.toISOString().slice(0,10)!==date)throw Error("Choose a valid date.");
-  if(kind==="fresh"&&![1,4].includes(d.getUTCDay()))throw Error("Fresh skits go out on Mondays and Thursdays.");
+  // Monday/Thursday is the automatic cadence, not a restriction on owner-submitted fresh uploads.
+  // The independent Trial Reel queue may share this date/time; main jobs still reserve one slot per date.
   if(kind==="regular"&&d.getUTCDay()!==6)throw Error("Regular hit reposts go out on Saturdays.");
   if(!["fresh","regular"].includes(kind))throw Error("Use the existing Trial Reel workflow for trials.");
   if(kind==="fresh"&&!String(input.skitId||"").trim())throw Error("Select the existing CRM script for this fresh skit.");

@@ -29,3 +29,25 @@ test('a saved intake remains pending, never queued, unless confirmed by the exis
   assert.equal(calendarPlanState({...slot,status:'Queued – verified'},now).colour,'ready');
   assert.equal(calendarPlanState({...slot,status:'Published – verified'},now).colour,'posted');
 });
+
+test('a manually added fresh skit and the verified Trial Reel can occupy the same date and time without replacing each other',()=>{
+  const day='2026-12-29';
+  const trial=[day,'18:00','Trial Reel','POV: You Came Hungry to the Braai','Queued – verified','DTe2PgJiEDc','https://www.instagram.com/reel/DTe2PgJiEDc/','','','','Instagram'];
+  const plan=parseContentPlan([header,trial]);
+  const frozen=JSON.stringify(plan);
+  const {mergeContentPlan}=new Function(
+    extract('function isPublishingScript(', '/* Private video preview metadata only;')+
+    'return {mergeContentPlan};'
+  )();
+  const script={id:'otligvu',title:'Car Guard Monologue',status:'Ready to Post',scheduledFor:day};
+  const entries=mergeContentPlan(plan,[script],[],[],'2026-12','',new Map());
+  assert.equal(entries.length,2);
+  assert.deepEqual(entries[0],plan[0]);
+  assert.equal(entries[1].title,'Car Guard Monologue');
+  assert.equal(entries[1].kind,'Fresh skit');
+  assert.equal(entries[1].time,'18:00');
+  assert.equal(entries[1].ready,false);
+  assert.equal(JSON.stringify(plan),frozen);
+  const fresh=[day,'18:00','Fresh skit','Car Guard Monologue','Reserved – needs finished video'];
+  assert.equal(parseContentPlan([header,trial,fresh]).length,2);
+});

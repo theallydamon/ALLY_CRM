@@ -75,3 +75,15 @@ Run `node --test tests/*.test.cjs workers/drive.test.mjs`. Tests use fixtures,
 not production data. Browser-based real Google consent/Drive iframe behaviour
 and end-to-end platform mutation must be verified by the authorized account
 after review using an isolated non-production setup; do not schedule live tests.
+
+## Owner-approved extra fresh intake — 2026-12-28
+Monday/Thursday is the automatic cadence, not an upload restriction. An explicit
+owner-submitted fresh master can reserve an otherwise free four-platform main
+slot on another weekday at 18:00 SAST, including alongside an independently
+scheduled Instagram-only Trial Reel at 18:00. Preserve the existing trial and
+one active main job per date, and never auto-fill extra fresh slots. The existing
+replenisher must reconcile each Content Plan row by date, time and format, append
+an extra Fresh skit row only for a verified approved intake if absent, and never
+overwrite a Trial Reel row. All existing approval, source, duplicate, platform
+verification and status safeguards remain. Owner approved this specifically for
+Car Guard Monologue on 29 December alongside the existing scheduled trial.

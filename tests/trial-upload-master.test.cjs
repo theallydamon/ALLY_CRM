@@ -225,3 +225,22 @@ test('release rechecks fresh publisher, slot, duplicate identity and original MP
   assert.equal(d.requests.filter(r=>r.opts.method==='POST').length,2);
   await assert.rejects(()=>d.api.releaseTrialDraft('fake-token',draft,()=>contextFor()),/changed/);
 });
+
+test('owner-approved Tuesday fresh intake retains 18:00 and uses only the main queue',async()=>{
+  const existingTrial={id:'old_trial_manifest',name:'Ally Trial Reel Intake trial-18070285304139150.json',mimeType:'application/json',content:{job_id:'trial-18070285304139150',scheduled_at:'2030-01-08T16:00:00.000Z',caption:'Existing caption',status:'queued'}};
+  const before=JSON.stringify(existingTrial);
+  const {api,requests,files}=mockDrive({existing:[existingTrial]});
+  const job=await api.save('fake-token',{title:'Car Guard Monologue',caption:'Example caption',date:'2030-01-08',kind:'fresh',skitId:'otligvu',confirmed:true},file);
+  assert.equal(job.date,'2030-01-08');
+  assert.equal(job.dueAt,'2030-01-08T16:00:00.000Z');
+  assert.equal(job.kind,'fresh');
+  assert.equal(job.status,'awaiting_review');
+  assert.deepEqual(Object.keys(job.platforms),['instagram','tiktok','youtube','facebook']);
+  const writes=requests.filter(r=>r.opts?.method==='POST');
+  assert.equal(writes.length,2);
+  assert.match(await writes[1].opts.body.text(),/Ally Publishing Job main-/);
+  assert.doesNotMatch(await writes[1].opts.body.text(),/Ally Trial Reel Intake/);
+  assert.equal(JSON.stringify(files.find(f=>f.id===existingTrial.id)),before);
+  await assert.rejects(()=>api.save('fake-token',{title:'Another main post',caption:'Example caption',date:'2030-01-08',kind:'fresh',skitId:'another',confirmed:true},file),/already exists on this date/);
+  await assert.rejects(()=>api.save('fake-token',{title:'Car Guard Monologue',caption:'Example caption',date:'2030-01-08',kind:'fresh',skitId:'otligvu',confirmed:false},file),/Confirm/);
+});
