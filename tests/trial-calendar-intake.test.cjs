@@ -51,3 +51,16 @@ test('a manually added fresh skit and the verified Trial Reel can occupy the sam
   const fresh=[day,'18:00','Fresh skit','Car Guard Monologue','Reserved – needs finished video'];
   assert.equal(parseContentPlan([header,trial,fresh]).length,2);
 });
+
+test('a fresh manifest contributes its actual calendar slot without replacing a CRM plan date or Trial slot',()=>{
+  const {mergeContentPlan}=new Function(extract('function isPublishingScript(', '/* Private video preview metadata only;')+'return {mergeContentPlan};')();
+  const script={id:'skit-1',title:'New skit',status:'Scheduled',scheduledFor:'2027-01-07'};
+  const job={id:'job-1',skitId:script.id,kind:'fresh',date:'2027-01-04',dueAt:'2027-01-04T16:00:00Z',status:'scheduled'};
+  const input=JSON.stringify({script,job});
+  const entries=mergeContentPlan([], [script], [], [], '2027-01','',new Map(),[job]);
+  assert.equal(entries.length,2);
+  assert.equal(entries.find(e=>e.date===job.date).time,'18:00');
+  assert.equal(entries.find(e=>e.date===job.date).scriptId,script.id);
+  assert.equal(entries.find(e=>e.date===script.scheduledFor).ready,false);
+  assert.equal(JSON.stringify({script,job}),input);
+});

@@ -230,6 +230,78 @@ async function list(token){
   }));
   intakeEvidence={...intakeEvidence,last:Date.now(),error:null};return rows;
 }
+// Main publishing manifests are the source of truth; calendar dates are not evidence.
+function freshJobState(job, now=Date.now()){
+  const due=Date.parse(job.dueAt);
+  const valid=job.schema===1&&!!job.id&&!!job.manifestId&&!!job.skitId;
+  const rows=platforms.map(p=>job.platforms?.[p]||{});
+  const posted=rows.filter(p=>["published","posted"].includes(p.status)&&p.postId).length;
+  const queued=rows.filter(p=>p.status==="scheduled"&&p.postId&&Number.isFinite(due)&&Date.parse(p.dueAt)===due).length;
+  const cancelled=valid&&job.status==="cancelled"&&rows.every(p=>p.status==="cancelled");
+  if(!valid)return {state:"unverified",posted,queued,warning:"Publishing manifest identity unverified"};
+  if(cancelled)return {state:"cancelled",posted,queued,warning:"Scheduling cancelled"};
+  if(posted===platforms.length&&["published","posted"].includes(job.status))
+    return {state:"posted",posted,queued,warning:""};
+  if(!job.schedulingHold&&job.status!=="cancelled"&&posted+queued===platforms.length&&queued>0&&(posted>0||job.status==="scheduled"))
+    return {state:"scheduled",posted,queued,warning:posted?"Publishing incomplete · "+posted+"/4 posted":now>=due+15*60000?"Past due · verify publication":""};
+  const failure=["failed","missed"].includes(job.status)?(job.status==="failed"?"Failed · ":"Missed · "):"";
+  return {state:"incomplete",posted,queued,warning:failure+(posted?"Publishing incomplete · "+posted+"/4 posted":queued?"Scheduling incomplete · "+queued+"/4 confirmed":"Awaiting publishing confirmation")+(job.schedulingHold?" · on hold":"")};
+}
+// Only exact permanent skit IDs qualify. Reposts and Instagram-only trials never advance the original.
+function reconcileFreshContent(data,jobs,now=Date.now(),changes=[]){
+  if(!data?.content||!Array.isArray(jobs))return {data,issues:[],warnings:{},matched:0};
+  const items=data.content.items||[], byId=new Map(), issues=[], warnings=Object.create(null);
+  const ids=new Map();
+  for(const item of items)ids.set(item.id,(ids.get(item.id)||0)+1);
+  for(const job of jobs){
+    if(job?.kind!=="fresh")continue;
+    if(!job.skitId||!ids.has(job.skitId)){issues.push({title:job.title||job.id,reason:"No matching permanent Content ID"});continue;}
+    if(!byId.has(job.skitId))byId.set(job.skitId,[]);
+    byId.get(job.skitId).push(job);
+  }
+  let matched=0, changed=false, lastPosted=data.content.lastPosted;
+  const next=items.map(item=>{
+    const warn=reason=>{warnings[item.id]=warnings[item.id]?warnings[item.id]+" · "+reason:reason;};
+    const group=byId.get(item.id)||[];
+    // An old, fully cancelled job does not conflict with a later replacement.
+    const active=group.filter(j=>freshJobState(j,now).state!=="cancelled");
+    if(ids.get(item.id)!==1||active.length>1){warn("Ambiguous publishing identity · review existing jobs");return item;}
+    if(!group.length){
+      if(item.status==="Scheduled"||item.status==="Posted"||item.publishingJobId)warn("No matching verified fresh manifest · status not changed");
+      return item;
+    }
+    matched++;
+    const job=active[0]||group.find(j=>j.id===item.publishingJobId)||group[0], evidence=freshJobState(job,now);
+    if(evidence.warning)warn(evidence.warning);
+    if(evidence.state==="unverified")return item;
+    if(evidence.state!=="posted"&&hasUnresolvedChange(job,changes))warn("Publishing change awaiting verification");
+    if(item.scheduledFor&&job.date&&String(item.scheduledFor).slice(0,10)!==job.date)
+      warn("Calendar date differs from publishing job; dates preserved");
+    let status=item.status, publishingJobId=item.publishingJobId, postedAt=item.postedAt;
+    if(evidence.state==="posted"){
+      status="Posted";publishingJobId=job.id;
+      if(!postedAt&&/^\d{4}-\d{2}-\d{2}$/.test(job.date))postedAt=job.date;
+      if(postedAt&&(!lastPosted||postedAt>lastPosted))lastPosted=postedAt;
+    }else if(evidence.state==="scheduled"){
+      // Never erase a previously verified publication on contradictory evidence.
+      if(item.status==="Posted"&&item.publishingJobId){warn("Previously verified publication conflicts with current job · review");return item;}
+      status="Scheduled";publishingJobId=job.id;
+    }else if(evidence.state==="cancelled"){
+      if(item.status==="Posted"){warn("Cancelled job conflicts with existing Posted history · review");return item;}
+      if(["Scheduled","Ready to Post"].includes(item.status))status="Ready to Post";
+    }else if(item.status==="Scheduled"||item.status==="Posted"||item.status==="Ready to Post"){
+      if(item.status==="Posted"&&item.publishingJobId){warn("Previously verified publication conflicts with current job · review");return item;}
+      // A previously confirmed schedule may be partly published or have a late
+      // publication failure. Keep Scheduled, never claim Posted until 4/4.
+      const publicationStarted=evidence.posted>0||Date.parse(job.dueAt)<=now;
+      status=item.status==="Scheduled"&&item.publishingJobId===job.id&&publicationStarted?"Scheduled":"Ready to Post";
+    }else warn("Publishing request linked to an unfinished stage · review");
+    if(status===item.status&&publishingJobId===item.publishingJobId&&postedAt===item.postedAt)return item;
+    changed=true;
+    return {...item,status,...(publishingJobId?{publishingJobId}:{}),...(postedAt?{postedAt}:{})};
+  });
+  return {data:changed||lastPosted!==data.content.lastPosted?{...data,content:{...data.content,items:next,...(lastPosted!==undefined?{lastPosted}:{})}}:data,issues:[...issues,...items.filter(i=>warnings[i.id]).map(i=>({id:i.id,title:i.title,reason:warnings[i.id]}))],warnings,matched};
+}
 async function verifyRepostMaster(token,source){
   const id=driveVideoId(typeof source==="string"?source:source?.driveFileId);
   if(!id)throw Error("Enter the existing private Google Drive video link or file ID.");
@@ -341,6 +413,7 @@ async function save(token,input,file,onProgress=()=>{},reuseSource=null){
   await assertIdentity(token);
   onProgress("Checking existing requests…");
   const existing=await list(token);
+  if(arrangement.kind==="fresh"&&existing.some(j=>j.kind==="fresh"&&j.skitId===arrangement.skitId&&freshJobState(j).state!=="cancelled"))throw Error("This script already has a publishing request. Check its existing job before retrying.");
   if(existing.some(j=>j.date===arrangement.date&&j.status!=="cancelled"))throw Error("A publishing request already exists on this date. Check its status before retrying.");
   const sha256=reuseSource?reuseSource.sha256:await masterChecksum(file);
   if(existing.some(j=>j.sha256===sha256&&!(["cancelled","published"].includes(j.status))))throw Error("This exact video already has a publishing request. Check its status.");
@@ -546,5 +619,5 @@ async function requestChange(token,job,action,input){
   };
   try{if(root.navigator?.locks?.request)return await root.navigator.locks.request("ally-main-change",{ifAvailable:true},lock=>{if(!lock)throw Error("Another publishing change is being saved in another tab.");return run();});return await run();}finally{changeSaving=false;}
 }
-root.AllyPublishingIntake={repostIdentity,resolveRepostFootage,validRepostFootage,driveVideoId,validDriveFileId,listRepostReference,linkRepostFootage,repostReferenceName,originalPostId,indexOriginalCaptions,originalCaptionDraft,captionDraftValue,captionLookupMessage,calendarSourcesPath,validate,authorize,connect,authorizeTemporary,assertIdentity,list,save,storeTrialMaster,listTrials,saveTrial,releaseTrialDraft,trialManifestName,sessionToken,forgetAuthorization,intakeHealth,EMAIL,makeChange,canChange,changeSupported,changeOutcome,hasUnresolvedChange,jobsForSlot,nextProcessingTime,listChanges,requestChange};
+root.AllyPublishingIntake={freshJobState,reconcileFreshContent,repostIdentity,resolveRepostFootage,validRepostFootage,driveVideoId,validDriveFileId,listRepostReference,linkRepostFootage,repostReferenceName,originalPostId,indexOriginalCaptions,originalCaptionDraft,captionDraftValue,captionLookupMessage,calendarSourcesPath,validate,authorize,connect,authorizeTemporary,assertIdentity,list,save,storeTrialMaster,listTrials,saveTrial,releaseTrialDraft,trialManifestName,sessionToken,forgetAuthorization,intakeHealth,EMAIL,makeChange,canChange,changeSupported,changeOutcome,hasUnresolvedChange,jobsForSlot,nextProcessingTime,listChanges,requestChange};
 })(typeof window!=="undefined"?window:globalThis);
