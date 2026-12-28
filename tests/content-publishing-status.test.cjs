@@ -80,6 +80,8 @@ test('unavailable, missing, duplicate or unrelated jobs never guess or change a 
   assert.match(apply(seed(),[{...job,skitId:'unknown'}]).issues[0].reason,/No matching permanent/);
   const historical=seed({...item,status:'Posted',postedAt:'2026-12-01'});
   assert.equal(apply(historical,[]).data,historical);
+  assert.equal(apply(historical,[]).issues.length,0);
+  assert.match(apply(seed({...item,status:"Posted",publishingJobId:job.id}),[]).warnings[item.id],/No matching/);
 });
 test('date disagreement reports an issue and preserves existing calendar values',()=>{
   const data=seed({...item,scheduledFor:'2027-01-07'});
