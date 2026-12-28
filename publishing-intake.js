@@ -267,7 +267,8 @@ function reconcileFreshContent(data,jobs,now=Date.now(),changes=[]){
     const active=group.filter(j=>freshJobState(j,now).state!=="cancelled");
     if(ids.get(item.id)!==1||active.length>1){warn("Ambiguous publishing identity · review existing jobs");return item;}
     if(!group.length){
-      if(item.status==="Scheduled"||item.status==="Posted"||item.publishingJobId)warn("No matching verified fresh manifest · status not changed");
+      // Historical Posted records predate manifests; flag missing evidence only for tracked jobs.
+      if(item.status==="Scheduled"||item.publishingJobId)warn("No matching verified fresh manifest · status not changed");
       return item;
     }
     matched++;
