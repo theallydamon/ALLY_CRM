@@ -99,3 +99,17 @@ test("failed transaction writes neither workspace nor replay record", async () =
   assert.equal(fake.data.size, 1);
   assert.equal(fake.data.get("workspace").ally.lifeAdmin.items.length, 0);
 });
+test("main Content Scheduled and Posted are publisher-owned; date edits do not promote",()=>{
+  const ws=seed();
+  const first=saveRecord(ws,create("content",{status:"Ready to Post",scheduledFor:"2027-01-04"}),0,"skit");
+  const update=fields=>({board:"content",id:"skit",expectedVersion:first.result.version,fields});
+  assert.equal(first.result.record.status,"Ready to Post");
+  assert.throws(()=>saveRecord(first.workspace,update({status:"Scheduled"})),/verified publishing jobs/);
+  assert.throws(()=>saveRecord(first.workspace,update({status:"Posted"})),/verified publishing jobs/);
+  const saved={...first.result.record,status:"Scheduled",publishingJobId:"job"};
+  first.workspace.ally.content.items=[saved];
+  const dateUpdate=saveRecord(first.workspace,{...update({scheduledFor:"2027-01-05"}),expectedVersion:version(saved)});
+  assert.equal(dateUpdate.result.record.status,"Scheduled");
+  assert.equal(dateUpdate.result.record.publishingJobId,"job");
+  assert.throws(()=>saveRecord(first.workspace,{...update({status:"Ready to Post"}),expectedVersion:version(saved)}),/verified publishing jobs/);
+});

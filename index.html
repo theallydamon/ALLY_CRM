@@ -28,7 +28,7 @@
 <script src="connection-health.js?v=1"></script>
 <script src="task-files.js?v=3"></script>
 <script src="trial-reels.js?v=3"></script>
-<script src="publishing-intake.js?v=15"></script>
+<script src="publishing-intake.js?v=16"></script>
 <link rel="stylesheet" href="trial-reels.css?v=1" />
 <script src="functions/brand-finance.js?v=20261031-practical"></script>
 <script src="functions/brand-identity.js?v=20261031-practical"></script>
@@ -261,7 +261,8 @@ html,body,#root { background:var(--crm-canvas); font-family:var(--crm-body); }
 .crm-shell .content-stage-nav button { --stage-accent:var(--crm-violet); }
 .crm-shell .content-stage-nav button[data-stage="To Film"] { --stage-accent:var(--crm-gold); }
 .crm-shell .content-stage-nav button[data-stage="To Edit"] { --stage-accent:var(--crm-mint); }
-.crm-shell .content-stage-nav button[data-stage="Ready to Post"],.crm-shell .content-stage-nav button[data-stage="Scheduled"] { --stage-accent:var(--crm-blue); }
+.crm-shell .content-stage-nav button[data-stage="Ready to Post"] { --stage-accent:var(--crm-blue); }
+.crm-shell .content-stage-nav button[data-stage="Scheduled"] { --stage-accent:var(--crm-mint, #65d6ad); }
 .crm-shell .content-stage-nav button[data-stage="Posted"] { --stage-accent:#bdb1d0; }
 .crm-shell .content-stage-nav button { background:color-mix(in srgb,var(--stage-accent) 10%,#1b1625) !important; border-color:color-mix(in srgb,var(--stage-accent) 27%,transparent) !important; color:var(--stage-accent) !important; }
 .crm-shell .content-stage-nav button[aria-pressed="true"] { background:var(--stage-accent) !important; border-color:var(--stage-accent) !important; color:#181323 !important; }
@@ -885,8 +886,8 @@ const isApartmentUnlocked = (ally) => !!ally.apartment.unlockedOverride || ally.
 
 /* ---------- pipeline constants ---------- */
 const CONTENT_COLS = ["Ideas", "To Film", "To Edit", "Ready to Post"];
-const CONTENT_STAGES = [...CONTENT_COLS, "Posted"];
-const CONTENT_TINT = { Ideas: C.lilac, "To Film": C.amber, "To Edit": C.mint, "Ready to Post": C.sky, Posted: FAINT };
+const CONTENT_STAGES = [...CONTENT_COLS, "Scheduled", "Posted"];
+const CONTENT_TINT = { Ideas: C.lilac, "To Film": C.amber, "To Edit": C.mint, "Ready to Post": C.sky, Scheduled: C.mint, Posted: FAINT };
 const PIPELINE_TINT = { content: C.sky, musicContent: C.lilac, brandContent: C.rose };
 const PIPELINE_LABEL = { content: "Content", musicContent: "Music", brandContent: "Brand deals" };
 
@@ -918,9 +919,9 @@ function migrateAlly(a, legacyFurnishingRaw = null) {
   if (!a) return a;
   let out = a;
   if (out.content && Array.isArray(out.content.items)) {
-    /* Scheduled was the old terminal pipeline state. Keep it visible and connected to the real
-       content item by moving it into Ready to Post, rather than leaving it dashboard only. */
-    out = { ...out, content: { ...out.content, items: out.content.items.map((i) => ({ ...(CONTENT_STATUS_MIGRATE[i.status] ? { ...i, status: CONTENT_STATUS_MIGRATE[i.status] } : i.status === "Scheduled" ? { ...i, status: "Ready to Post" } : i), scheduledFor: i.scheduledFor !== undefined ? i.scheduledFor : i.due || null })) } };
+    /* Legacy Scheduled meant a calendar date, not a confirmed publishing job. Only
+       preserve the new Scheduled status if the publisher supplied a real job ID. */
+    out = { ...out, content: { ...out.content, items: out.content.items.map((i) => ({ ...(CONTENT_STATUS_MIGRATE[i.status] ? { ...i, status: CONTENT_STATUS_MIGRATE[i.status] } : i.status === "Scheduled" && !i.publishingJobId ? { ...i, status: "Ready to Post" } : i), scheduledFor: i.scheduledFor !== undefined ? i.scheduledFor : i.due || null })) } };
   }
   /* The historic skit corpus belongs in the CRM source of truth, not only in the generated
      Google Sheet. Add it idempotently on every older workspace load so Firestore persists it and
@@ -1259,6 +1260,7 @@ Items with neither date keep inheriting the shared pillar-wide posting-countdown
 as before, purely so they still contribute to that pillar's open-task badge count. */
 const pushContentTasks = (items, pillarKey, urgency) => {
 items.forEach((i) => {
+if (pillarKey === "content" && ["Scheduled","Posted"].includes(i.status)) return;
 const inProgress = i.status === "To Film" || i.status === "To Edit" || i.status === "Ideas";
 let any = false;
 if (inProgress && i.due && !i.dueOff) {
@@ -1604,7 +1606,7 @@ const SKIT_SCOPE = "https://www.googleapis.com/auth/spreadsheets";
 const ALL_FEATURE_SCOPES = `${CAL_SCOPES} ${SKIT_SCOPE}`;
 const googleScopesForEmail = (email) => profileForEmail(email) === "work" ? CAL_SCOPES : ALL_FEATURE_SCOPES;
 const SKIT_API = "https://sheets.googleapis.com/v4/spreadsheets";
-const SKIT_TABS = ["Ideas", "To Film", "To Edit", "Ready to Post", "Posted"];
+const SKIT_TABS = CONTENT_STAGES;
 const BRANDED_SKIT_TAB = "Branded Skits";
 // User-selected administrative cards that should stay in CRM but not writing references.
 const SKIT_REGISTRY_EXCLUDED_IDS = new Set(["ohm8pnu"]);
@@ -3148,6 +3150,7 @@ function trialCalendarState(item,now=Date.now()) {
   return overdue?{colour:"missed",label:"Missed deadline"}:{colour:"needs-upload",label:"Planned"};
 }
 function calendarPlanState(entry,now=Date.now()){
+  if(entry.manifestState)return entry.manifestState;
   if(entry.trialIntakeHeld)return {colour:"incomplete",label:"Held draft · not submitted"};
   if(entry.trialIntakePending)return {colour:"incomplete",label:"Pending publisher confirmation"};
   if(entry.planUnverified)return {colour:"incomplete",label:"Schedule unverified"};
@@ -3205,19 +3208,7 @@ function findLinkedFreshScript(row,scripts){
   const byTitle=scripts.filter(s=>publishingTitleKey(s.title)===key);
   return byTitle.length===1?byTitle[0]:null;
 }
-function reconcilePublishedFresh(data,plan){
-  const items=data.content?.items||[];
-  const published=new Map();
-  for(const row of plan){
-    if(row.kind!=="Fresh skit"||mainPlanState(row.status)!=="published"||isFreshPlaceholder(row.title))continue;
-    const item=findLinkedFreshScript(row,items);
-    if(item?.status==="Ready to Post"&&!item.schedOff&&String(item.scheduledFor||"").slice(0,10)===row.date&&publishingTitleKey(item.title)===publishingTitleKey(row.title))published.set(item.id,row.date);
-  }
-  if(!published.size)return data;
-  const lastPosted=[data.content.lastPosted||"",...published.values()].sort().pop();
-  return {...data,content:{...data.content,lastPosted,items:items.map(item=>published.has(item.id)?{...item,status:"Posted",postedAt:published.get(item.id)}:item)}};
-}
-function mergeContentPlan(plan,scripts,trialItems,jobs,month,query,renderedTrials){
+function mergeContentPlan(plan,scripts,trialItems,jobs,month,query,renderedTrials,mainJobs=[]){
   const search=String(query||"").toLowerCase();
   const matches=title=>!search||String(title||"").toLowerCase().includes(search);
   const short=url=>String(url||"").match(/instagram\.com\/reel\/([A-Za-z0-9_-]+)/)?.[1]||"";
@@ -3234,13 +3225,23 @@ function mergeContentPlan(plan,scripts,trialItems,jobs,month,query,renderedTrial
     if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||item.schedOff||!date.startsWith(month)||dates.has(date))continue;
     dates.add(date);entries.push({id:"script-"+item.id,scriptId:item.id,date,time:"18:00",kind:"Fresh skit",title:item.title,status:"Needs verified upload and schedule",ready:false});
   }
+  // A verified manifest can exist before the Sheet or CRM plan date catches up.
+  // Show its actual slot without rewriting either calendar or publishing timestamps.
+  for(const job of mainJobs){
+    if(job.kind!=="fresh"||job.status==="cancelled"||!String(job.date||"").startsWith(month)||dates.has(job.date))continue;
+    const script=scripts.find(s=>s.id===job.skitId),due=Date.parse(job.dueAt);
+    if(!script||!Number.isFinite(due))continue;
+    const local=new Date(due+2*3600000).toISOString();
+    if(local.slice(0,10)!==job.date)continue;
+    dates.add(job.date);entries.push({id:"manifest-"+job.id,scriptId:script.id,date:job.date,time:local.slice(11,16),kind:"Fresh skit",title:script.title,status:"Uploaded – scheduling incomplete",ready:false});
+  }
   return entries.filter(row=>matches(row.title));
 }
 
 /* Private video preview metadata only; no OAuth tokens, video bytes or public share links. */
 const PUBLISH_PREVIEW_CACHE="ally-publishing-preview-v1";
 function readPublishingPreviews(){try{if(fbAuth?.currentUser?.email?.toLowerCase()!==window.AllyPublishingIntake?.EMAIL)return [];const rows=JSON.parse(localStorage.getItem(PUBLISH_PREVIEW_CACHE)||"[]");return Array.isArray(rows)?rows:[];}catch(e){return [];}}
-function cachePublishingPreviews(rows){try{if(fbAuth?.currentUser?.email?.toLowerCase()!==window.AllyPublishingIntake?.EMAIL)return;localStorage.setItem(PUBLISH_PREVIEW_CACHE,JSON.stringify(rows.filter(j=>j.manifestId&&j.driveFileId).map(j=>({manifestId:j.manifestId,driveFileId:j.driveFileId,id:j.id,title:j.title,caption:j.caption,date:j.date,kind:j.kind,skitId:j.skitId,status:j.status,platforms:j.platforms,originalUrl:j.originalUrl,sha256:j.sha256,bytes:j.bytes}))));}catch(e){}}
+function cachePublishingPreviews(rows){try{if(fbAuth?.currentUser?.email?.toLowerCase()!==window.AllyPublishingIntake?.EMAIL)return;localStorage.setItem(PUBLISH_PREVIEW_CACHE,JSON.stringify(rows.filter(j=>j.manifestId&&j.driveFileId).map(j=>({manifestId:j.manifestId,driveFileId:j.driveFileId,id:j.id,title:j.title,caption:j.caption,date:j.date,kind:j.kind,skitId:j.skitId,status:j.status,dueAt:j.dueAt, schema:j.schema,platforms:j.platforms,originalUrl:j.originalUrl,sha256:j.sha256,bytes:j.bytes}))));}catch(e){}}
 /* Recovered footage uses the same private Drive embed as existing main requests.
    This component does not change Drive sharing or scheduling. */
 function PrivatePublishingVideo({fileId,title}){
@@ -3249,11 +3250,11 @@ function PrivatePublishingVideo({fileId,title}){
   return <><div style={{maxWidth:320,margin:"8px auto"}}><iframe title={"Private video preview: "+title} src={url+"/preview"} allow="autoplay; fullscreen" allowFullScreen referrerPolicy="no-referrer" loading="lazy" style={{width:"100%",aspectRatio:"9 / 16",border:0,borderRadius:10,background:"#000"}}/></div><div className="tr-actions"><a href={url+"/view"} target="_blank" rel="noopener noreferrer">Open / Download Video</a></div></>;
 }
 /* Main-platform video intake. Saving is NOT scheduling or publishing. */
-function PublishingIntake({scripts, onClose, onSaved=()=>{}, initial={}, originalCaptions, trialItems=[], trialJobs=[], trialRequests=[]}) {
+function PublishingIntake({scripts, onClose, onSaved=()=>{}, onRows=()=>{}, initial={}, originalCaptions, trialItems=[], trialJobs=[], trialRequests=[]}) {
   const A=window.AllyPublishingIntake;
   const [token,setToken]=useState(()=>A.sessionToken()),[busy,setBusy]=useState(false),[msg,setMsg]=useState(""),[err,setErr]=useState("");
   const [jobs,setJobs]=useState(readPublishingPreviews),[freshStatus,setFreshStatus]=useState(false),[kind,setKind]=useState(initial.kind==="Regular repost"?"regular":"fresh"),[script,setScript]=useState(()=>scripts.some(s=>s.id===initial.scriptId&&isPublishingScript(s))?initial.scriptId:""),[title,setTitle]=useState(initial.title&&!isFreshPlaceholder(initial.title)?cleanReelTitle(initial.title):"");
-  const eligibleScripts=scripts.filter(isPublishingScript);
+  const eligibleScripts=scripts.filter(s=>isPublishingScript(s)&&(kind==="regular"||!jobs.some(j=>j.kind==="fresh"&&j.skitId===s.id&&A.freshJobState(j).state!=="cancelled")));
   const [previewFile,setPreviewFile]=useState(null),[previewUrl,setPreviewUrl]=useState(""),[freshCaption,setFreshCaption]=useState(""),[repostCaption,setRepostCaption]=useState(null),[originalUrl,setOriginalUrl]=useState(initial.url||""),[preferNewUpload,setPreferNewUpload]=useState(false);
   const originalSuggestion=kind==="regular"?A.originalCaptionDraft(originalCaptions?.index,originalUrl,title,"regular"):"";
   const captionDraft=kind==="regular"?A.captionDraftValue(repostCaption,originalSuggestion):freshCaption;
@@ -3286,9 +3287,9 @@ function PublishingIntake({scripts, onClose, onSaved=()=>{}, initial={}, origina
   useEffect(()=>{if(!previewFile){setPreviewUrl("");return;}const url=URL.createObjectURL(previewFile);setPreviewUrl(url);return ()=>URL.revokeObjectURL(url);},[previewFile]);
   const existingSlot=jobs.find(j=>initial.date&&j.date===initial.date&&j.status!=="cancelled");
   const viewOnly=!!existingSlot||["queued","published"].includes(mainPlanState(initial.status))||mainPlanState(initial.status)==="incomplete";
-  const acceptRows=rows=>{const sorted=rows.sort((a,b)=>String(b.date).localeCompare(String(a.date)));setJobs(sorted);cachePublishingPreviews(sorted);setFreshStatus(true);};
-  const load=async(t)=>{setFreshStatus(false);await refreshReference(t);const [rows,requests]=await Promise.all([A.list(t),A.listChanges(t)]);setChanges(requests);acceptRows(rows);};
-  useEffect(()=>{if(fbAuth?.currentUser?.email?.toLowerCase()!==A?.EMAIL||(!A.sessionToken()&&!window.TaskFiles?.connected(A.EMAIL)&&!window.TaskFiles?.isRestoring(A.EMAIL)))return;let cancelled=false;A.authorize(GOOGLE_CLIENT_ID).then(async t=>{if(!cancelled)refreshReference(t);const [rows,requests]=await Promise.all([A.list(t),A.listChanges(t)]);if(!cancelled){setToken(t);setChanges(requests);acceptRows(rows);}}).catch(e=>{if(!cancelled){setErr(e.message);setFreshStatus(false);setToken(null);}});return ()=>{cancelled=true;};},[]);
+  const acceptRows=(rows,requests)=>{const sorted=rows.sort((a,b)=>String(b.date).localeCompare(String(a.date)));setJobs(sorted);cachePublishingPreviews(sorted);setFreshStatus(true);onRows(sorted,requests);};
+  const load=async(t)=>{setFreshStatus(false);await refreshReference(t);const [rows,requests]=await Promise.all([A.list(t),A.listChanges(t)]);setChanges(requests);acceptRows(rows,requests);};
+  useEffect(()=>{if(fbAuth?.currentUser?.email?.toLowerCase()!==A?.EMAIL||(!A.sessionToken()&&!window.TaskFiles?.connected(A.EMAIL)&&!window.TaskFiles?.isRestoring(A.EMAIL)))return;let cancelled=false;A.authorize(GOOGLE_CLIENT_ID).then(async t=>{if(!cancelled)refreshReference(t);const [rows,requests]=await Promise.all([A.list(t),A.listChanges(t)]);if(!cancelled){setToken(t);setChanges(requests);acceptRows(rows,requests);}}).catch(e=>{if(!cancelled){setErr(e.message);setFreshStatus(false);setToken(null);}});return ()=>{cancelled=true;};},[]);
   const connect=async(temporary=false)=>{setBusy(true);setErr("");try{const t=await (temporary?A.authorizeTemporary(GOOGLE_CLIENT_ID):A.connect(GOOGLE_CLIENT_ID));await load(t);setToken(t);setMsg("Private Drive intake verified.");}catch(e){setErr(e.message);setFreshStatus(false);setToken(null);}finally{setBusy(false);}};
   const submit=async e=>{e.preventDefault();if(busy||viewOnly)return;const form=e.currentTarget;const f=new FormData(form);setBusy(true);setErr("");setMsg("");try{
     if((kind==="fresh"||script)&&!eligibleScripts.some(s=>s.id===script))throw Error("Select a script from TO POST only.");
@@ -3403,7 +3404,7 @@ function TrialUploadIntake({slot,scripts,requests,onRows,onSaved,onClose,getCont
     {message&&<p role="status">{message}</p>}{error&&<p className="tr-error" role="alert">{error}</p>}
   </section></div>;
 }
-function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go }) {
+function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go, publishing }) {
   const T = window.TrialReels;
   const items = data.trialReels?.items || [];
   const scripts = data.content?.items || [];
@@ -3450,7 +3451,6 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
     const timer=setInterval(refresh,5*60000);
     return ()=>{cancelled=true;clearInterval(timer);window.removeEventListener("focus",refresh);};
   },[registry?.active,registry?.sheetFetch]);
-  useEffect(()=>{if(planState==="ready"&&registry?.active)setData(current=>reconcilePublishedFresh(current,contentPlan));},[planState,contentPlan,registry?.active,setData]);
   const [focus, setFocus] = useState(null), [add, setAdd] = useState(false), [planner, setPlanner] = useState(null), [postedForm, setPostedForm] = useState(null), [resultsForm, setResultsForm] = useState(null);
   const [error, setError] = useState(""), [message, setMessage] = useState("");
   const [month, setMonth] = useState(() => T.localTime(new Date().toISOString()).slice(0,7));
@@ -3550,18 +3550,33 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
     if (!byDay.has(day)) byDay.set(day,[]);
     byDay.get(day).push({item,time:local.slice(11)});
   }
-  for (const entry of mergeContentPlan(contentPlan,scripts,items,snapshot?.jobs||[],month,q,byDay)) {
+  for (const entry of mergeContentPlan(contentPlan,scripts,items,snapshot?.jobs||[],month,q,byDay,publishing?.status==="ready"?publishing.jobs:[])) {
     if(!byDay.has(entry.date)) byDay.set(entry.date,[]);
-    const planUnverified=planState!=="ready"&&mainPlanState(entry.status)!=="published"&&!/^Published – verified$/i.test(entry.status);
+    let manifestState;
+    if(entry.kind==="Fresh skit"&&publishing?.status==="ready"){
+      const A=window.AllyPublishingIntake;
+      const atSlot=publishing.jobs.filter(j=>j.kind==="fresh"&&j.date===entry.date);
+      const active=atSlot.filter(j=>A.freshJobState(j).state!=="cancelled");
+      const candidates=active.length?active:atSlot;
+      if(candidates.length===1&&candidates[0].skitId&&scripts.some(s=>s.id===candidates[0].skitId)&&(!entry.scriptId||candidates[0].skitId===entry.scriptId)){
+        const e=A.freshJobState(candidates[0]);
+        const due=Date.parse(candidates[0].dueAt);
+        if(Number.isFinite(due)&&new Date(due+2*3600000).toISOString().slice(11,16)!==entry.time)e.warning=e.warning||"Calendar time differs from publishing job";
+        if(e.state!=="posted"&&A.hasUnresolvedChange(candidates[0],publishing.changes||[]))e.warning=e.warning||"Publishing change awaiting verification";
+        manifestState=e.state==="posted"?{colour:"posted",label:"Posted · 4/4"}:e.state==="scheduled"&&!e.warning?{colour:"ready",label:"Queued · 4/4"}:{colour:/^(Failed|Missed) ·/.test(e.warning)?"missed":"incomplete",label:e.warning||"Awaiting confirmation"};
+      }else if(candidates.length)manifestState={colour:"incomplete",label:"Publishing job / script mismatch · review"};
+      else if(mainPlanState(entry.status)==="queued"||publishing.jobs.some(j=>j.kind==="fresh"&&j.skitId===entry.scriptId&&j.date!==entry.date&&j.status!=="cancelled"))manifestState={colour:"incomplete",label:"Schedule unverified · no matching manifest"};
+    }
+    const planUnverified=!manifestState&&planState!=="ready"&&mainPlanState(entry.status)!=="published"&&!/^Published – verified$/i.test(entry.status);
     const request=trialIntakeOwner()?T.requestForSlot(entry,trialRequests):null;
     const pending=request&&!(request.status!=="held"&&publisherFresh&&T.confirmedRequest(request,snapshot.jobs));
-    byDay.get(entry.date).push({entry:{...entry,planUnverified,trialIntakePending:!!pending,trialIntakeHeld:request?.status==="held"},time:entry.time});
+    byDay.get(entry.date).push({entry:{...entry,manifestState,planUnverified,trialIntakePending:!!pending,trialIntakeHeld:request?.status==="held"},time:entry.time});
   }
   for (const events of byDay.values()) events.sort((a,b)=>a.time.localeCompare(b.time));
   return <section className="tr-root creator-trials" aria-label="Content Calendar">
     {publisherBridge.frame}
     {trialIntakeOpen&&<TrialUploadIntake originalCaptions={originalCaptions} refreshPublisher={publisherBridge.refreshStatus} publisherRefreshing={publisherBridge.refreshing} publisherRefreshNote={publisherBridge.refreshNote} slot={trialIntakeOpen} scripts={scripts} requests={trialRequests} onRows={acceptTrialRequests} onSaved={savedTrialRequest} onClose={()=>setTrialIntakeOpen(null)} getContext={()=>getTrialContext(trialIntakeOpen.id)} publisherFresh={!!publisherFresh} onManage={id=>{const item=items.find(i=>i.publishingJobId===id);if(item){setTrialIntakeOpen(null);setFocus(item.id);}else setError("Wait for the publisher job to sync into the calendar.");}}/>}
-    {intakeOpen&&<PublishingIntake originalCaptions={originalCaptions} trialItems={items} trialJobs={snapshot?.jobs||[]} trialRequests={trialRequests} scripts={scripts} initial={{...intakeOpen,tiktokSource:tiktokFor(intakeOpen.url)}} onSaved={job=>{setContentPlan(rows=>rows.map(row=>row.date===job.date&&row.kind===(job.kind==="fresh"?"Fresh skit":"Regular repost")?{...row,title:job.title,scriptId:job.skitId,status:"Uploaded – scheduling incomplete",ready:false}:row));if(job.kind==="fresh"&&job.skitId)setData(current=>({...current,content:{...current.content,items:(current.content?.items||[]).map(item=>item.id===job.skitId&&isPublishingScript(item)&&(!item.scheduledFor||item.schedOff||String(item.scheduledFor).slice(0,10)===job.date)?{...item,scheduledFor:job.date,schedOff:false}:item)}}));}} onClose={()=>setIntakeOpen(null)}/>}
+    {intakeOpen&&<PublishingIntake originalCaptions={originalCaptions} trialItems={items} trialJobs={snapshot?.jobs||[]} trialRequests={trialRequests} onRows={publishing?.acceptRows} scripts={scripts} initial={{...intakeOpen,tiktokSource:tiktokFor(intakeOpen.url)}} onSaved={job=>{setContentPlan(rows=>rows.map(row=>row.date===job.date&&row.kind===(job.kind==="fresh"?"Fresh skit":"Regular repost")?{...row,title:job.title,scriptId:job.skitId,status:"Uploaded – scheduling incomplete",ready:false}:row));if(job.kind==="fresh"&&job.skitId)setData(current=>({...current,content:{...current.content,items:(current.content?.items||[]).map(item=>item.id===job.skitId&&isPublishingScript(item)&&(!item.scheduledFor||item.schedOff||String(item.scheduledFor).slice(0,10)===job.date)?{...item,scheduledFor:job.date,schedOff:false}:item)}}));}} onClose={()=>setIntakeOpen(null)}/>}
     <header className="creator-workspace">
       <div><span className="creator-status" data-live={publisherLive} title={publisherHint}>{publisherLabel}</span><h2 className="creator-title">Content Calendar</h2></div>
       <div className="tr-actions">
@@ -3629,6 +3644,47 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go 
   </section>;
 }
 
+/* Read-only owner reconciliation; no publishing commands or extra Sheets reads. */
+function useFreshPublishingStatus(user,enabled,setData){
+  const A=window.AllyPublishingIntake;
+  const owner=user?.email?.toLowerCase()===A.EMAIL;
+  const [snapshot,setSnapshot]=useState({status:"unverified",jobs:[],changes:[],checkedAt:null});
+  const busy=useRef(false),revision=useRef(0),lastAttempt=useRef(0);
+  const context=useRef(null);context.current={owner,enabled,uid:user?.uid};
+  const acceptRows=useCallback((rows,changes=[])=>{
+    if(!context.current.owner||!context.current.enabled||!Array.isArray(rows))return;
+    revision.current++;
+    const checkedAt=Date.now();
+    lastAttempt.current=checkedAt;
+    setSnapshot({status:"ready",jobs:rows,changes,checkedAt});
+    setData(current=>A.reconcileFreshContent(current,rows,checkedAt,changes).data);
+  },[A,setData]);
+  const refresh=useCallback(async(manual=false)=>{
+    if(!context.current.owner||!context.current.enabled||busy.current)return;
+    if(!manual&&Date.now()-lastAttempt.current<5*60000)return;
+    const uid=context.current.uid, version=revision.current;
+    if(!manual&&!A.sessionToken()&&!window.TaskFiles?.connected(A.EMAIL)&&!window.TaskFiles?.isRestoring(A.EMAIL))return;
+    lastAttempt.current=Date.now();busy.current=true;
+    setSnapshot(prev=>({...prev,status:"checking"}));
+    try{
+      const token=await (manual?A.connect(GOOGLE_CLIENT_ID):A.authorize(GOOGLE_CLIENT_ID));
+      const [rows,changes]=await Promise.all([A.list(token),A.listChanges(token)]);
+      if(context.current.uid===uid&&revision.current===version)acceptRows(rows,changes);
+    }catch(e){
+      if(context.current.uid===uid&&revision.current===version)setSnapshot(prev=>({...prev,status:"unavailable"}));
+    }finally{busy.current=false;}
+  },[A,acceptRows]);
+  useEffect(()=>{
+    if(!owner||!enabled){revision.current++;lastAttempt.current=0;setSnapshot({status:"unverified",jobs:[],changes:[],checkedAt:null});return;}
+    const tick=()=>{if(!document.hidden)refresh();};
+    tick();
+    const timer=setInterval(tick,5*60000);
+    const unsubscribe=window.TaskFiles?.subscribe(tick);
+    window.addEventListener("focus",tick);
+    return ()=>{revision.current++;clearInterval(timer);unsubscribe?.();window.removeEventListener("focus",tick);};
+  },[owner,enabled,refresh]);
+  return {...snapshot,owner,refresh,acceptRows};
+}
 function AllyCRM() {
   const [ally, setAlly] = useState(null);
   const [mama, setMama] = useState(null);
@@ -3706,6 +3762,7 @@ function AllyCRM() {
      Registry hook because that is a personal Content backup and has no place in the MAMA shell. */
   const cal = useCalendarAuth(user, authReady);
   const registry = useSkitRegistry(user, ally, profile.id !== "work");
+  const publishing = useFreshPublishingStatus(user, cloudState === "synced" || cloudState === "saving", setAlly);
   /* Creators / Admin Tasks / AI Tasks are subtabs of "mama" in the personal profile but top-level
      tabs in the work one, and collectPriorityTasks stamps every Mama task with navTab "mama".
      This maps that stored navTab onto whichever tab actually exists in the active profile, so a
@@ -5076,8 +5133,8 @@ if (mChanged) setMama((prev) => ({ ...prev, tasks: adminTasks, creators }));
                 </div>
               )}
               {tab === "overview" && <PersonalModule ally={ally} mama={mama} go={goFromHome} setAlly={setAlly} setMama={setMama} q={q} navRequest={navRequest} navigateToTask={navigateToTask} completeTask={completeTask} cal={cal} onSchedule={scheduleTask} onMove={moveScheduled} onResize={resizeScheduled} onUnschedule={unscheduleTask} onDeleteEvent={deleteOrphanEvent} syncTick={syncTick} profile={profile} />}
-              {tab === "content" && <ContentModule pipeline={tab} data={ally} setData={setAlly} q={q} navRequest={navRequest} onContentSchedule={syncContentCalendar} registry={registry} />}
-              {tab === "trialReels" && <TrialReelsModule data={ally} setData={setAlly} q={q} navigateToTask={navigateToTask} registry={registry} go={go} />}
+              {tab === "content" && <ContentModule pipeline={tab} data={ally} setData={setAlly} q={q} navRequest={navRequest} onContentSchedule={syncContentCalendar} registry={registry} publishing={publishing} />}
+              {tab === "trialReels" && <TrialReelsModule publishing={publishing} data={ally} setData={setAlly} q={q} navigateToTask={navigateToTask} registry={registry} go={go} />}
               {tab === "insights" && profile.id === "personal" && <><HistoricalArchiveImport data={ally} setData={setAlly} registry={registry}/><ContentInsightsModule data={ally} q={q} registry={registry} navigateToTask={navigateToTask} go={go} /></>}
               {tab === "lifeAdmin" && <LifeAdminModule data={ally} setData={setAlly} q={q} />}
               {["brandContent", "deals"].includes(tab) && <DealsModule data={ally} setData={setAlly} q={q} navRequest={navRequest} onContentSchedule={syncContentCalendar} registry={registry} />}
@@ -5126,7 +5183,7 @@ if (mChanged) setMama((prev) => ({ ...prev, tasks: adminTasks, creators }));
 /* ================= content health ================= */
 function contentHealth(content) {
   const since = daysSince(content.lastPosted);
-  const counts = Object.fromEntries(CONTENT_COLS.map((c) => [c, content.items.filter((i) => i.status === c).length]));
+  const counts = Object.fromEntries([...CONTENT_COLS,"Scheduled"].map((c) => [c, content.items.filter((i) => i.status === c).length]));
   const ready = content.items.filter((i) => i.status === "To Edit").length;
   let tint = C.mint, msg = "On track. Keep the machine fed.";
 if (since === null) { tint = C.sky; msg = "Log when you last posted to start the runway clock."; }
@@ -5483,7 +5540,7 @@ const onSetStatus = ({ id, pipe, from }, status) => {
   setAlly((d) => {
     const p = d[pipe];
     if (!p || !Array.isArray(p.items)) return d;
-    return { ...d, [pipe]: { ...p, items: p.items.map((i) => (i.id === id ? { ...i, status } : i)) } };
+    return { ...d, [pipe]: { ...p, items: p.items.map((i) => (i.id === id && !(pipe === "content" && ["Scheduled","Posted"].includes(i.status)) ? { ...i, status } : i)) } };
   });
 };
 
@@ -5674,7 +5731,7 @@ const critical = postPct > 100;
 const filmType = pipelineKey === "musicContent" ? "musicToFilm" : "contentToFilm";
 const editType = pipelineKey === "musicContent" ? "musicToEdit" : "contentToEdit";
 const navSub = pipelineKey === "brandContent" ? "brandDeals" : pipelineKey === "musicContent" ? "musicContent" : "content";
-const pipelineCols = ["Ready to Post", "To Edit", "To Film", "Ideas"];
+const pipelineCols = [...(pipelineKey === "content" ? ["Scheduled"] : []), "Ready to Post", "To Edit", "To Film", "Ideas"];
 const counts = Object.fromEntries(pipelineCols.map((c) => [c, content.items.filter((i) => i.status === c).length]));
 /* two separate deadline feeds so filming deadlines and editing deadlines stay visually apart —
 title pulls through by title only (never the script/desc box), same rule every other pillar
@@ -5722,7 +5779,7 @@ return (
 )}
 {pipelineKey === "content" && <div style={{ fontSize: 13.5, fontWeight: 600, color: postTint, textAlign: "center", marginTop: -6, marginBottom: 12 }}>{since === null ? "no post logged yet" : since === 1 ? "1 day since last post" : since + " days since last post"}</div>}
 {pipelineKey === "content" && critical && <div style={{ fontSize: 10.5, fontWeight: 700, color: C.rose, marginTop: -8, marginBottom: 10, textAlign: "center", letterSpacing: "0.03em" }}>⚠ CRITICAL — post overdue</div>}
-<div className="grid gap-2" style={{ gridTemplateColumns: "repeat(4, 1fr)" }}>
+<div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${pipelineCols.length}, minmax(0, 1fr))` }}>
 {pipelineCols.map((c) => (
 <div key={c} className="rounded-lg py-2 text-center" style={{ background: C.soft, border: "1px solid " + LINE }}>
 <div style={{ fontFamily: "var(--crm-body)", fontWeight: 700, fontSize: 19, color: CONTENT_TINT[c] }}>{counts[c]}</div>
@@ -6250,7 +6307,7 @@ function ScriptBox({ value, isHtml, open, onFocus, onChange, onToggle, big, plac
   );
 }
 
-function ContentModule({ data, setData, q, navRequest, onContentSchedule, registry, pipeline = "content" }) {
+function ContentModule({ data, setData, q, navRequest, onContentSchedule, registry, publishing, pipeline = "content" }) {
 const [stageByPipeline, setStageByPipeline] = useState({ content: "Ideas", brandContent: "Ideas", musicContent: "Ideas" });
 const [calendarFocus, setCalendarFocus] = useState(null);
 /* Keep existing dashboard/calendar links opening the selected item's actual stage. Each
@@ -6260,7 +6317,7 @@ useEffect(() => {
   const target = navRequest.navSub === "brandDeals" ? "brandContent" : navRequest.navSub || "content";
   if (target !== pipeline) return;
   const item = navRequest.navOpenId && ((data[pipeline] || {}).items || []).find((i) => i.id === navRequest.navOpenId);
-  if (item) setStageByPipeline((s) => ({ ...s, [pipeline]: item.status === "Posted" ? "Posted" : CONTENT_COLS.includes(item.status) ? item.status : "Ideas" }));
+  if (item) setStageByPipeline((s) => ({ ...s, [pipeline]: CONTENT_STAGES.includes(item.status) ? item.status : "Ideas" }));
 }, [navRequest, data, pipeline]);
 /* calendarItems/scheduled fed the deleted month-grid ContentCalendar and are gone with it.
    calendarFocus below survives: it is the full-screen item editor, still opened from elsewhere. */
@@ -6280,11 +6337,17 @@ return (
 {(() => {
   const pipelineKey = pipeline;
   const stage = stageByPipeline[pipelineKey] || "Ideas";
+  const report = pipelineKey === "content" && publishing?.checkedAt ? window.AllyPublishingIntake.reconcileFreshContent(data,publishing.jobs,publishing.checkedAt,publishing.changes) : null;
   return <>
+    {pipelineKey === "content" && publishing && <div className="tr-muted mb-3" role="status" style={{fontSize:11.5}}>
+      {publishing.status==="ready" ? <>Publishing jobs checked {new Date(publishing.checkedAt).toLocaleString("en-ZA",{timeZone:"Africa/Johannesburg"})} · {report?.matched||0} matched</> : publishing.status==="checking" ? "Checking publishing jobs…" : "Publishing status unverified · showing saved stages"}
+      {publishing.owner && <button style={{...iconBtn,marginLeft:8}} disabled={publishing.status==="checking"} onClick={()=>publishing.refresh(true)}>Refresh publishing status</button>}
+      {report?.issues.length>0 && <details><summary>{report.issues.length} publishing discrepancies / incomplete records</summary><ul>{report.issues.map((issue,i)=><li key={i}>{issue.title}: {issue.reason}</li>)}</ul></details>}
+    </div>}
     <nav className="content-stage-nav flex gap-2 mb-4 flex-wrap" aria-label="Content stage" style={{ justifyContent: "flex-start" }}>
-      {CONTENT_STAGES.map((stageId) => <button key={stageId} data-stage={stageId} aria-pressed={stage===stageId} onClick={() => setStageByPipeline((s) => ({ ...s, [pipelineKey]: stageId }))} className="rounded-full px-3 py-1.5" style={{ background: stage === stageId ? CONTENT_TINT[stageId] || C.dark : C.card, border: `1px solid ${stage === stageId ? CONTENT_TINT[stageId] || C.dark : LINE}`, color: stage === stageId ? "#fff" : C.ink, cursor: "pointer", fontSize: 12, fontWeight: stage === stageId ? 700 : 500, fontFamily: "inherit" }}>{stageId === "Ideas" ? (pipelineKey === "brandContent" ? "Lead" : "Idea") : stageId === "Ready to Post" ? "To post" : stageId === "Posted" ? "Posted" : stageId}</button>)}
+      {(pipelineKey === "content" ? CONTENT_STAGES : [...CONTENT_COLS,"Posted"]).map((stageId) => <button key={stageId} data-stage={stageId} aria-pressed={stage===stageId} onClick={() => setStageByPipeline((s) => ({ ...s, [pipelineKey]: stageId }))} className="rounded-full px-3 py-1.5" style={{ background: stage === stageId ? CONTENT_TINT[stageId] || C.dark : C.card, border: `1px solid ${stage === stageId ? CONTENT_TINT[stageId] || C.dark : LINE}`, color: stage === stageId ? "#fff" : C.ink, cursor: "pointer", fontSize: 12, fontWeight: stage === stageId ? 700 : 500, fontFamily: "inherit" }}>{stageId === "Ideas" ? (pipelineKey === "brandContent" ? "Lead" : "Idea") : stageId === "Ready to Post" ? (pipelineKey === "content" ? "Ready to Post" : "To post") : stageId === "Posted" ? "Posted" : stageId}</button>)}
     </nav>
-    <ContentPipeline key={pipelineKey} data={data} setData={setData} q={q} pipelineKey={pipelineKey} heading={pipelineKey === "brandContent" ? "Brand Deals" : pipelineKey === "musicContent" ? "Music" : null} activeStage={stage} onContentSchedule={onContentSchedule} />
+    <ContentPipeline key={pipelineKey} data={data} setData={setData} q={q} pipelineKey={pipelineKey} heading={pipelineKey === "brandContent" ? "Brand Deals" : pipelineKey === "musicContent" ? "Music" : null} activeStage={stage} publishingWarnings={report?.warnings} onContentSchedule={onContentSchedule} />
   </>;
 })()}
 {calendarFocus && (() => {
@@ -6305,7 +6368,7 @@ return (
 <div className="flex items-center gap-2 flex-wrap" style={{ fontSize: 11.5, color: MUT }}>
 <span style={{ color: CONTENT_TINT[item.status] || MUT, fontWeight: 600 }}>{item.status}</span>
 <span style={{ color: PIPELINE_TINT[item.pipelineKey] || MUT }}>{PIPELINE_LABEL[item.pipelineKey]}</span>
-{item.status !== "Posted" && <button onClick={() => { patchFocused({ status: "Posted", postedAt: todayISO() }); if (calendarFocus.pipelineKey !== "brandContent") setData((d) => ({ ...d, [calendarFocus.pipelineKey]: { ...d[calendarFocus.pipelineKey], lastPosted: todayISO() } })); }} className="rounded-full px-2.5 py-1" style={{ fontSize: 10.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", background: C.mint + "1a", border: "1px solid " + C.mint + "55", color: C.mint }}>✓ Posted</button>}
+{calendarFocus.pipelineKey !== "content" && item.status !== "Posted" && <button onClick={() => { patchFocused({ status: "Posted", postedAt: todayISO() }); if (calendarFocus.pipelineKey !== "brandContent") setData((d) => ({ ...d, [calendarFocus.pipelineKey]: { ...d[calendarFocus.pipelineKey], lastPosted: todayISO() } })); }} className="rounded-full px-2.5 py-1" style={{ fontSize: 10.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", background: C.mint + "1a", border: "1px solid " + C.mint + "55", color: C.mint }}>✓ Posted</button>}
 </div>
 {focusLinks.length > 0 && (
   <div className="flex gap-1.5 flex-wrap">
@@ -6325,7 +6388,7 @@ return (
 </section>
 );
 }
-function ContentPipeline({ data, setData, q, pipelineKey, heading, focusId = null, activeStage = "Ideas", onContentSchedule }) {
+function ContentPipeline({ data, setData, q, pipelineKey, heading, focusId = null, activeStage = "Ideas", onContentSchedule, publishingWarnings }) {
   const content = data[pipelineKey];
   const h = contentHealth(content);
   const [title, setTitle] = useState("");
@@ -6376,7 +6439,7 @@ function ContentPipeline({ data, setData, q, pipelineKey, heading, focusId = nul
   const setPostDate = (item, date) => {
     /* A post date is the handoff into Ready to Post. Persist both values in the same update so the
        card cannot remain in an old stage while Upcoming content reads a different state. */
-    updateItem(item.id, { status: "Ready to Post", scheduledFor: date || null, schedOff: false, scheduledAt: date ? todayISO() : null });
+    updateItem(item.id, { status: pipelineKey==="content"&&["Scheduled","Posted"].includes(item.status)?item.status:"Ready to Post", scheduledFor: date || null, schedOff: false, scheduledAt: date ? todayISO() : null });
     if (onContentSchedule) onContentSchedule({ pipelineKey, itemId: item.id, date: date || null, title: item.title, description: item.desc || "" });
   };
   /* used to filter the item straight out of `items` — same as a permanent delete, just with no
@@ -6395,18 +6458,18 @@ function ContentPipeline({ data, setData, q, pipelineKey, heading, focusId = nul
     ...(pipelineKey !== "brandContent" ? { lastPosted: todayISO() } : {}),
   });
 
-  const donutSegs = CONTENT_COLS.map((s) => ({ value: h.counts[s], color: CONTENT_TINT[s], label: s }));
+  const donutSegs = (pipelineKey === "content" ? [...CONTENT_COLS,"Scheduled"] : CONTENT_COLS).map((s) => ({ value: h.counts[s], color: CONTENT_TINT[s], label: s }));
   const donutTotal = donutSegs.reduce((s, x) => s + x.value, 0);
   /* in-pipeline "upcoming" list: only future/today scheduled items so passed dates drop off this
      board view automatically. The dedicated Content Calendar tab keeps its own unfiltered list, so
      nothing is actually deleted — it just stops showing here once its date has gone by. */
   /* reads through livePost so a muted post date drops out of Upcoming without losing the value */
-  const scheduled = content.items.filter((i) => i.status === "Ready to Post" && livePost(i) && i.scheduledFor >= todayISO()).sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor));
+  const scheduled = content.items.filter((i) => i.status === (pipelineKey === "content" ? "Scheduled" : "Ready to Post") && livePost(i) && i.scheduledFor >= todayISO()).sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor));
 
 
   return (
     <section style={{ width: "100%", margin: 0, textAlign: "left" }}>
-      {heading && <SectionHead title={heading} />}{expandedId && (() => { const item = content.items.find((z) => z.id === expandedId); if (!item) return null; return (<div onClick={() => { if (hasTextSelection()) return; setExpandedId(null); }} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}><div onClick={(e) => e.stopPropagation()} style={{ ...card, borderRadius: 16, padding: 20, width: "100%", maxWidth: 640, maxHeight: "85vh", display: "flex", flexDirection: "column", gap: 10, overflow: "auto" }}><div className="flex items-center gap-2"><div className="flex-1 min-w-0"><InlineEdit value={item.title} onChange={(v) => updateItem(item.id, { title: v })} strong /></div>{item.status === "Scheduled" && <button onClick={() => { updateItem(item.id, { status: "Ready to Post", due: null, scheduledAt: null }); setExpandedId(null); setTimeout(() => scrollAndHighlight(item.id), 90); }} style={{ ...iconBtn, padding: "5px 8px", border: "1px solid " + LINE, borderRadius: 8, fontSize: 10.5, color: C.sky }} title="Move back to Ready to Post">Unschedule and reschedule</button>}<button onClick={() => setExpandedId(null)} style={{ ...iconBtn, padding: 4 }} aria-label="Close"><X size={14} /></button></div><ScriptBox value={item.desc || ""} isHtml={!!item.descHtml} open big onFocus={() => openIfNot(item.id)} onChange={(v) => updateItem(item.id, { desc: v, descHtml: true })} onToggle={() => {}} /></div></div>); })()}
+      {heading && <SectionHead title={heading} />}{expandedId && (() => { const item = content.items.find((z) => z.id === expandedId); if (!item) return null; return (<div onClick={() => { if (hasTextSelection()) return; setExpandedId(null); }} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}><div onClick={(e) => e.stopPropagation()} style={{ ...card, borderRadius: 16, padding: 20, width: "100%", maxWidth: 640, maxHeight: "85vh", display: "flex", flexDirection: "column", gap: 10, overflow: "auto" }}><div className="flex items-center gap-2"><div className="flex-1 min-w-0"><InlineEdit value={item.title} onChange={(v) => updateItem(item.id, { title: v })} strong /></div>{pipelineKey !== "content" && item.status === "Scheduled" && <button onClick={() => { updateItem(item.id, { status: "Ready to Post", due: null, scheduledAt: null }); setExpandedId(null); setTimeout(() => scrollAndHighlight(item.id), 90); }} style={{ ...iconBtn, padding: "5px 8px", border: "1px solid " + LINE, borderRadius: 8, fontSize: 10.5, color: C.sky }} title="Move back to Ready to Post">Unschedule and reschedule</button>}<button onClick={() => setExpandedId(null)} style={{ ...iconBtn, padding: 4 }} aria-label="Close"><X size={14} /></button></div><ScriptBox value={item.desc || ""} isHtml={!!item.descHtml} open big onFocus={() => openIfNot(item.id)} onChange={(v) => updateItem(item.id, { desc: v, descHtml: true })} onToggle={() => {}} /></div></div>); })()}
 
       {/* compact stat bar: since-post ring + message + inline legend, no separate donut card.
           The since-post runway clock is only meaningful for the personal content cadence, so it is
@@ -6498,7 +6561,7 @@ function ContentPipeline({ data, setData, q, pipelineKey, heading, focusId = nul
         </div>
       </div>}
 
-      {activeStage === "Ready to Post" && scheduled.length > 0 && (
+      {pipelineKey !== "content" && activeStage === "Ready to Post" && scheduled.length > 0 && (
         <div className="rounded-2xl mb-4" style={{ ...card, borderRadius: 12, padding: 16 }}>
           <div className="flex items-center gap-2 mb-2.5">
             <span style={{ fontFamily: "var(--crm-body)", fontWeight: 700, fontSize: 12.5, letterSpacing: "0.05em", textTransform: "uppercase", color: C.sky }}>Upcoming content</span>
@@ -6540,7 +6603,7 @@ function ContentPipeline({ data, setData, q, pipelineKey, heading, focusId = nul
 
                   return (
                   <div key={i.id} data-nav-id={i.id} onClick={toggleDesc} className="content-skit rounded-lg" style={{ cursor: "pointer", background: "rgba(255,255,255,0.035)", border: `1px solid ${LINE}`, borderLeft: `2px solid ${CONTENT_TINT[col]}`, borderRadius: 10, padding: "11px 13px" }}>
-                    <InlineEdit value={i.title} onChange={(v) => updateItem(i.id, { title: v })} strong bubbleClicks />{livePost(i) && <span title={"Posts on " + i.scheduledFor} style={{ marginLeft: 6, fontSize: 12 }}>📅</span>}<button onClick={(e) => { e.stopPropagation(); setExpandedId(i.id); }} style={{ ...iconBtn, padding: 2, marginLeft: 6 }} aria-label="Expand description" title="Expand description to full screen">⤢</button>
+                    <InlineEdit value={i.title} onChange={(v) => updateItem(i.id, { title: v })} strong bubbleClicks />{livePost(i) && <span title={(pipelineKey==="content"&&i.status==="Ready to Post"?"Planned post date: ":"Post date: ") + i.scheduledFor} style={{ marginLeft: 6, fontSize: 12 }}>📅</span>}<button onClick={(e) => { e.stopPropagation(); setExpandedId(i.id); }} style={{ ...iconBtn, padding: 2, marginLeft: 6 }} aria-label="Expand description" title="Expand description to full screen">⤢</button>
                     <ScriptBox value={i.desc || ""} isHtml={!!i.descHtml} open={descOpen} onFocus={() => openIfNot(i.id)} onChange={(v) => updateItem(i.id, { desc: v, descHtml: true })} onToggle={toggleDesc} />
                     <TaskAttachments taskId={i.id} attachments={i.attachments} onAdd={(file) => setData((d) => ({ ...d, [pipelineKey]: { ...d[pipelineKey], items: d[pipelineKey].items.map((item) => item.id === i.id ? { ...item, attachments: [...(item.attachments || []), file] } : item) } }))} onRemove={(id) => setData((d) => ({ ...d, [pipelineKey]: { ...d[pipelineKey], items: d[pipelineKey].items.map((item) => item.id === i.id ? { ...item, attachments: (item.attachments || []).filter((file) => file.id !== id) } : item) } }))} />
                     {links.length > 0 && (
@@ -6553,7 +6616,8 @@ function ContentPipeline({ data, setData, q, pipelineKey, heading, focusId = nul
                         ))}
                       </div>
                     )}
-                    {col === "Ready to Post" && <div className="flex items-center gap-2 mt-1.5 flex-wrap" style={{ fontSize: 10.5 }}>
+                    {pipelineKey === "content" && publishingWarnings?.[i.id] && <div role="status" style={{fontSize:11,color:C.amber}}>{publishingWarnings[i.id]}</div>}
+                    {pipelineKey !== "content" && col === "Ready to Post" && <div className="flex items-center gap-2 mt-1.5 flex-wrap" style={{ fontSize: 10.5 }}>
                       <button onClick={(e) => { e.stopPropagation(); markPosted(i.id); }} className="rounded-full px-2 py-0.5" style={{ fontSize: 10, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", background: `${C.mint}1a`, border: `1px solid ${C.mint}55`, color: C.mint }} title="Move to posted archive">✓ Posted</button>
                     </div>}
                     {col === "Posted" && <div className="flex items-center gap-2 mt-1.5 flex-wrap" style={{ fontSize: 10.5, color: MUT }}>
@@ -6575,8 +6639,8 @@ function ContentPipeline({ data, setData, q, pipelineKey, heading, focusId = nul
                     </div>}
                     {col !== "Posted" && !(pipelineKey === "brandContent" && col === "Ideas") && <PriorityControls item={i} onChange={(p) => updateItem(i.id, p)} />}
                     <div className="flex items-center gap-1 mt-1.5"><span className="ml-auto flex gap-1">
-                      {col === "Posted" ? <button onClick={(e) => { e.stopPropagation(); updateItem(i.id, { status: "Ready to Post", postedAt: null }); }} style={{ ...iconBtn, padding: 2, color: C.mint }} title="Restore to Ready to Post">←</button> : col !== "Ideas" && <button onClick={(e) => { e.stopPropagation(); move(i.id, -1); }} style={{ ...iconBtn, padding: 2, color: C.mint }} aria-label="Back" title="Move to previous stage">←</button>}
-                      {col !== "Posted" && <button onClick={(e) => { e.stopPropagation(); col === "Ready to Post" ? markPosted(i.id) : move(i.id, 1); }} style={{ ...iconBtn, padding: 2, color: C.mint }} aria-label="Forward" title={col === "Ready to Post" ? "Move to posted archive" : "Move to next stage"}>→</button>}
+                      {col === "Posted" ? pipelineKey !== "content" && <button onClick={(e) => { e.stopPropagation(); updateItem(i.id, { status: "Ready to Post", postedAt: null }); }} style={{ ...iconBtn, padding: 2, color: C.mint }} title="Restore to Ready to Post">←</button> : col !== "Ideas" && col !== "Scheduled" && <button onClick={(e) => { e.stopPropagation(); move(i.id, -1); }} style={{ ...iconBtn, padding: 2, color: C.mint }} aria-label="Back" title="Move to previous stage">←</button>}
+                      {col !== "Posted" && col !== "Scheduled" && (pipelineKey !== "content" || col !== "Ready to Post") && <button onClick={(e) => { e.stopPropagation(); col === "Ready to Post" ? markPosted(i.id) : move(i.id, 1); }} style={{ ...iconBtn, padding: 2, color: C.mint }} aria-label="Forward" title={col === "Ready to Post" ? "Move to posted archive" : "Move to next stage"}>→</button>}
                       <button onClick={(e) => { e.stopPropagation(); remove(i.id); }} style={{ ...iconBtn, padding: 2 }} aria-label="Delete"><X size={11} /></button>
                     </span></div>
                   </div>
