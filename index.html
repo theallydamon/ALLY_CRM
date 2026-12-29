@@ -35,7 +35,8 @@
 <script src="functions/brand-content.js?v=20261031-grouped"></script>
 <script src="relationship-crm.js?v=1"></script>
 <link rel="stylesheet" href="brand-deals.css?v=20261031-practical" />
-<script src="content-insights.js?v=6"></script>
+<script src="functions/content-format.js?v=1"></script>
+<script src="content-insights.js?v=7"></script>
 <link rel="stylesheet" href="content-insights.css?v=6" />
 <!-- Google Identity Services. Provides google.accounts.oauth2 for the Calendar access token.
      Deliberately separate from Firebase Auth: Firebase signs you IN (identity), GIS grants the
@@ -1013,6 +1014,7 @@ out = { ...out, musicContent: { ...out.musicContent, cadence: out.musicContent.c
   });
   out = { ...out, deals: { ...out.deals, deals: migrated } };
   }
+  out = window.ContentFormat.migrate(out, scriptText);
   out = window.BrandContent.migrate(out);
   /* MUSIC + SERIES are newer than some saved data — back them in on every load (local and the
      Firestore reconcile path alike) so an older account never lands on an undefined chain list. */
@@ -1623,7 +1625,7 @@ const scriptText = (value) => {
   return text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 };
 const skitRow = (item, updatedAt) => [item.id || "", item.title || "", scriptText(item.desc || ""), item.created || "", updatedAt || new Date().toISOString(), "ALLY CRM", ""];
-const skitSnapshot = (item) => ({ id: item.id || "", title: item.title || "", script: scriptText(item.desc || ""), status: item.status || "Ideas", created: item.created || "", pipeline: "Content" });
+const skitSnapshot = (item) => ({ id: item.id || "", title: item.title || "", script: scriptText(item.desc || ""), status: item.status || "Ideas", created: item.created || "", pipeline: "Content", contentFormat: window.ContentFormat.valid(item.contentFormat) });
 
 // Retain sheet annotations by permanent ID, including when CRM items are reordered.
 const brandedSkitRows = (items, existingRows, updatedAt) => {
@@ -2055,6 +2057,7 @@ function useSkitRegistry(crmUser, ally, enabled = true) {
     if (requests.length) await sheetFetch(":batchUpdate", { method: "POST", body: JSON.stringify({ requests }) });
     const headers = {};
     SKIT_TABS.forEach((tab) => { headers[`'${tab}'!A1:G4`] = [[`Ally Damon Skit Registry | ${tab}`], [`One permanent skit ID. This is the CRM's current ${tab} column.`], [], ["Skit ID", "Title", "Full Script", "Created At", "Last Updated", "Source", "Notes"]]; });
+    SKIT_TABS.forEach(tab => { headers[`'${tab}'!T4`] = [["Content Format"]]; });
     headers[`'${BRANDED_SKIT_TAB}'!A1:W4`] = [[`Ally Damon Skit Registry | ${BRANDED_SKIT_TAB}`], ["CRM creative deliverables. A:I synced from Content > Brand Deals; J:W annotation fields retained by Skit ID."], [], BRANDED_SKIT_HEADERS];
     await sheetFetch("values:batchUpdate", { method: "POST", body: JSON.stringify({ valueInputOption: "RAW", data: Object.entries(headers).map(([range, values]) => ({ range, values })) }) });
     return requests.length ? readRegistry(metaPath) : meta;
@@ -2105,6 +2108,9 @@ function useSkitRegistry(crmUser, ally, enabled = true) {
       if (requiredRows <= 4) return;
       const repeatRange = { sheetId, startRowIndex: 4, endRowIndex: requiredRows, startColumnIndex: 0, endColumnIndex: tab === "Posted" ? 7 : 19 };
       requests.push({ repeatCell: { range: repeatRange, cell: {}, fields: "userEnteredValue,note" } });
+      // T is the CRM-owned format column; never alter H:S annotations or formulas.
+      requests.push({ repeatCell: { range: { sheetId, startRowIndex: 4, endRowIndex: requiredRows, startColumnIndex: 19, endColumnIndex: 20 }, cell: {}, fields: "userEnteredValue" } });
+      if (grouped[tab].length) requests.push({ updateCells: { start: { sheetId, rowIndex: 4, columnIndex: 19 }, rows: grouped[tab].map(item => ({ values: [{ userEnteredValue: { stringValue: window.ContentFormat.label(item.contentFormat) } }] })), fields: "userEnteredValue" } });
       if (grouped[tab].length) requests.push({ updateCells: { start: { sheetId, rowIndex: 4, columnIndex: 0 }, rows: grouped[tab].map((item) => {
         const values = skitRow(item, updatedAt).map((value) => ({ userEnteredValue: { stringValue: String(value) } }));
         if (tab !== "Posted") {
@@ -2861,15 +2867,16 @@ const perfReelLink = url => window.ContentInsights.shortcode(url) || window.Cont
 
 function trialPerformanceRows(items, jobs, scripts, posts) {
   const byCode = new Map(posts.map(post=>[post.id,post]));
-  return window.ContentInsights.trialComparisons(items, jobs, [])
+  return window.ContentInsights.trialComparisons(items, jobs, posts)
     .filter(row => row.trialUrl)
     .map(row => {
       const script = scripts.get(row.skitId);
       const title = cleanReelTitle(script?.title) || cleanReelTitle(row.title) || "Untitled trial";
       const id=window.ContentInsights.shortcode(row.trialUrl)||row.id;
       const sheet=byCode.get(id);
-      const latest = sheet && (!row.trial?.asOf || Date.parse(sheet.captured)>Date.parse(row.trial.asOf)) ? {...row.trial,...Object.fromEntries(Object.entries(sheet).filter(([,value])=>value!=null))} : (row.trial||sheet||{});
-      return {...latest, published:row.postedAt||sheet?.published, id, title,
+      // Use a single dated observation; mixing lifetime and trial capture windows corrupts age comparisons.
+      const latest = sheet && (!row.trial?.asOf || Date.parse(sheet.captured)>Date.parse(row.trial.asOf)) ? sheet : (row.trial||sheet||{});
+      return {...latest, platform:"instagram", contentFormat:window.ContentFormat.inherited(scripts,row.skitId), published:row.postedAt||sheet?.published, id, title,
         topic:perfTopic(title,script), skitId:row.skitId, url:row.trialUrl, captured:latest.asOf||latest.captured};
     });
 }
@@ -2981,7 +2988,7 @@ function PerformanceDashboard({ rows, scripts, openScript, title = "Content perf
         <span className="perf-place">{String(index+1).padStart(2,"0")}</span><div className="perf-reel-name">
           {perfReelLink(row.url)?<a href={row.url} target="_blank" rel="noopener noreferrer">{row.title}</a>:<strong>{row.title}</strong>}
           {combined&&<><small>{row.unlinked?"Unlinked upload":row.uploads.length+" uploads"} · {A.summarizeUploads(row.uploads,metric).measured}/{row.uploads.length} measured{rate&&metric!=="views"?" · "+A.summarizeUploads(row.uploads,metric).paired+" with both metrics":""}</small><div style={{display:"flex",flexWrap:"wrap",gap:"4px 10px",marginTop:4}}>{row.uploads.map(upload=><small key={upload.platform+":"+upload.id}>{perfReelLink(upload.url)?<a href={upload.url} target="_blank" rel="noopener noreferrer">{A.platformNames[upload.platform]}</a>:A.platformNames[upload.platform]} {performanceNumber(upload[metric])}</small>)}</div></>}
-          <small>{row.topic || "Unlinked reel"} · {row.published ? String(row.published).slice(0,10) : "Date unavailable"}{row.repostLabel ? " · "+row.repostLabel : ""}{row.titleEvidence ? " · "+row.titleEvidence : ""}{Number.isFinite(row.avgWatch)?" · Avg watch "+performanceNumber(row.avgWatch)+"s":""}</small></div>
+          <small>{window.ContentFormat.label(row.contentFormat)} · {row.topic || "Unlinked reel"} · {row.published ? String(row.published).slice(0,10) : "Date unavailable"}{row.repostLabel ? " · "+row.repostLabel : ""}{row.titleEvidence ? " · "+row.titleEvidence : ""}{Number.isFinite(row.avgWatch)?" · Avg watch "+performanceNumber(row.avgWatch)+"s":""}</small></div>
         {scripts.has(row.skitId)&&<button onClick={()=>openScript(row.skitId)}>Script</button>}
         <b>{performanceNumber(score(row))}</b><i/>
       </article>)}</div>
@@ -2999,6 +3006,7 @@ function ContentInsightsModule({data, q = "", registry, navigateToTask}) {
   const [crossPosts,setCrossPosts]=useState([]),[crossError,setCrossError]=useState(""),[platform,setPlatform]=useState("all");
   const [loading, setLoading] = useState(false);
   const [readError,setReadError]=useState("");
+  const [formatFilter,setFormatFilter]=useState("all"),[ageWindow,setAgeWindow]=useState("all");
   const [mode,setMode]=useState("main"),[kind,setKind]=useState("all"),[from,setFrom]=useState(""),[to,setTo]=useState("");
   const {snapshot, frame} = useTrialPublisher({});
   useEffect(() => {
@@ -3039,7 +3047,7 @@ function ContentInsightsModule({data, q = "", registry, navigateToTask}) {
   const scripts = new Map((data.content?.items||[]).map(script=>[script.id,script]));
   const items = data.trialReels?.items||[];
   const jobs = snapshot?.jobs||[];
-  const known = new Map([...items,...jobs].map(row=>[A.shortcode(row.originalUrl),row]).filter(([code])=>code));
+  const known = new Map([...items,...jobs].map(row=>[A.shortcode(row.originalUrl),row]).filter(([code,row])=>code&&scripts.has(row.skitId)));
   const trialIds = A.trialCodes(items,jobs);
   const query = q.trim().toLowerCase();
   const mainRows = posts.filter(post=>!trialIds.has(post.id)).map(post=>{
@@ -3049,24 +3057,32 @@ function ContentInsightsModule({data, q = "", registry, navigateToTask}) {
     const stamp = Number.isFinite(A.asDay(post.published)) ? new Date(A.asDay(post.published)).toISOString().slice(0,10) : post.id;
     const verifiedCover = /^(Verified on-screen title|User-confirmed title|Title from full caption|Matched \(cover\)|Matched)$/i.test(post.match) ? cleanReelTitle(post.title) : "";
     const title = verifiedCover || cleanReelTitle(match?.title) || cleanReelTitle(script?.title) || "Untitled reel · "+stamp;
-    return {...post, platform:"instagram", skitId, title, canonicalTitle:cleanReelTitle(script?.title), repostLabel:post.isRepost?"Repost":"Not marked as repost", titleVerified:Boolean(script||match||verifiedCover), topic:script||match||verifiedCover?perfTopic(cleanReelTitle(script?.title)||title,script):"Unlinked reels"};
+    return {...post, platform:"instagram", skitId, contentFormat:window.ContentFormat.inherited(scripts,skitId), title, canonicalTitle:cleanReelTitle(script?.title), repostLabel:post.isRepost?"Repost":"Not marked as repost", titleVerified:Boolean(script||match||verifiedCover), topic:script||match||verifiedCover?perfTopic(cleanReelTitle(script?.title)||title,script):"Unlinked reels"};
   });
   const trialRows=trialPerformanceRows(items,jobs,scripts,posts);
   const selectedPlatform=mode==="trial"?"instagram":platform;
-  const crossRows=crossPosts.filter(row=>selectedPlatform==="all"||row.platform===selectedPlatform).map(row=>{const script=scripts.get(row.skitId);const title=cleanReelTitle(script?.title)||cleanReelTitle(row.title);return {...row,canonicalTitle:cleanReelTitle(script?.title),title:title||"Untitled upload · "+String(row.published||"").slice(0,10),topic:title?perfTopic(title,script):"Unlinked reels"};});
+  const crossRows=crossPosts.filter(row=>selectedPlatform==="all"||row.platform===selectedPlatform).map(row=>{const script=scripts.get(row.skitId);const title=cleanReelTitle(script?.title)||cleanReelTitle(row.title);return {...row,contentFormat:window.ContentFormat.inherited(scripts,row.skitId),canonicalTitle:cleanReelTitle(script?.title),title:title||"Untitled upload · "+String(row.published||"").slice(0,10),topic:title?perfTopic(title,script):"Unlinked reels"};});
   const platformRows=selectedPlatform==="all"?[...mainRows,...crossRows]:selectedPlatform==="instagram"?mainRows:crossRows;
   const platformName=({all:"All platforms",...A.platformNames})[selectedPlatform];
-  const rows=(mode==="trial"?trialRows:platformRows.filter(row=>kind==="all"||(kind==="repost"?row.isRepost:!row.isRepost))).filter(row=>{const day=A.asDay(row.published);const date=Number.isFinite(day)?new Date(day).toISOString().slice(0,10):"";return (selectedPlatform==="all"||!query||[row.title,row.topic].some(value=>String(value||"").toLowerCase().includes(query)))&&(!from||(date&&date>=from))&&(!to||(date&&date<=to));});
+  const cohortRows=(mode==="trial"?trialRows:platformRows.filter(row=>kind==="all"||(kind==="repost"?row.isRepost:!row.isRepost))).filter(row=>{const day=A.asDay(row.published);const date=Number.isFinite(day)?new Date(day).toISOString().slice(0,10):"";return (!query||[row.title,row.topic].some(value=>String(value||"").toLowerCase().includes(query)))&&(!from||(date&&date>=from))&&(!to||(date&&date<=to));});
+  const ageRows=cohortRows.filter(row=>A.inAgeWindow(row,ageWindow));
+  const rows=ageRows.filter(row=>window.ContentFormat.filter(row.contentFormat,formatFilter));
   return <section className="ci perf-page" aria-label="Content Insights">
     {frame}
     <div className="perf perf-segments" aria-label="Content type" style={{marginBottom:12}}><button aria-pressed={mode==="main"} onClick={()=>{setMode("main");setKind("all");}}>Main content</button><button aria-pressed={mode==="trial"} onClick={()=>setMode("trial")}>Trial Reels</button></div>
     <div className="tr-toolbar" style={{marginBottom:12}}>{mode==="main"?<label>Platform <select value={platform} onChange={e=>{setPlatform(e.target.value);setKind("all");}}><option value="all">All platforms</option><option value="instagram">Instagram</option><option value="tiktok">TikTok</option><option value="youtube">YouTube</option><option value="facebook">Facebook</option></select></label>:<span className="tr-muted">Platform: Instagram</span>}{mode==="main"&&<label>Upload type <select value={kind} onChange={e=>setKind(e.target.value)}><option value="all">All main uploads</option><option value="repost">Confirmed reposts</option><option value="unmarked">Not marked as repost</option></select></label>}<label>From <input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label><label>To <input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label>{(from||to)&&<button onClick={()=>{setFrom("");setTo("");}}>Clear dates</button>}</div>
+    <div className="tr-toolbar" style={{marginBottom:12}}><ContentFormatFilter value={formatFilter} onChange={setFormatFilter}/><label>Post age at capture <select value={ageWindow} onChange={e=>setAgeWindow(e.target.value)}>{A.ageWindows.map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label></div>
+    <details className="perf-rank" open>
+      <summary>Compare content formats</summary>
+      <p className="tr-muted">Median per upload; counts show measured uploads for each metric. Missing values are not zero. Compare within the same platform, upload type and capture-age window; results across all ages are descriptive only. Retention uses average watch time / duration where both are available. Reported engagement rate and interactions / views are kept separate.</p>
+      {(selectedPlatform==="all"?Object.keys(A.platformNames):[selectedPlatform]).map(p=>{const result=A.formatCohorts(cohortRows,p,ageWindow);return <div key={p} className="tr-table-scroll" style={{marginTop:12}}><h3>{A.platformNames[p]}</h3><table className="tr-metrics"><thead><tr><th>Metric</th>{result.cohorts.map(c=><th key={c.format}>{c.format} ({c.count})</th>)}</tr></thead><tbody>{Object.entries(A.cohortMetrics).map(([key,[label]])=><tr key={key}><td>{label}</td>{result.cohorts.map(c=><td key={c.format}>{performanceNumber(c.metrics[key].median)} <small className="tr-muted">({c.metrics[key].count}/{c.count})</small></td>)}</tr>)}</tbody></table>{result.unknown>0&&<p className="tr-muted">{result.unknown} uploads excluded from format comparison: original format unverified.</p>}</div>;})}
+    </details>
     {mode==="main"&&(selectedPlatform==="all"?[readError,crossError]:[selectedPlatform==="instagram"?readError:crossError]).filter(Boolean).map(error=><p key={error} role="alert" className="tr-error">{error}</p>)}
     {mode==="main"&&selectedPlatform==="all"&&<p className="tr-muted">Available main uploads only. Skits are grouped by linked ID; unlinked uploads remain separate. Views count plays, not unique people, and platform definitions differ. Missing metrics are excluded. Facebook includes matched skits from a historical snapshot; other platform coverage and classification vary.</p>}
     {mode==="main"&&selectedPlatform==="facebook"&&<p className="tr-muted">Historical Facebook CSV snapshot · {crossRows.map(row=>String(row.captured||"")).sort().at(-1)?.slice(0,10)||"date unavailable"}. Matched skits only; not live analytics.</p>}
     {mode==="main"&&["tiktok","all"].includes(selectedPlatform)&&<p className="tr-muted">TikTok includes the historical Studio snapshot and Buffer records. Some displayed historical counts are rounded; missing metrics are excluded.</p>}{mode==="main"&&selectedPlatform==="youtube"&&<p className="tr-muted">Buffer records available so far; titles and skit classification still under reconciliation. Metrics are platform-specific and may lag.</p>}
     {!registry.active&&mode==="main"&&<p className="tr-muted">Connect the Skit Registry to load content metrics.</p>}
-    <PerformanceDashboard key={mode+"-"+kind+"-"+selectedPlatform} platform={selectedPlatform} title={mode==="trial"?"Trial Reel performance":platformName+" performance"} rows={selectedPlatform==="all"?A.groupPlatformSkits(rows).filter(row=>!query||[row.title,row.topic,...row.uploads.map(upload=>upload.title)].some(value=>String(value||"").toLowerCase().includes(query))):rows} scripts={scripts} loading={loading&&mode==="main"}
+    <PerformanceDashboard key={mode+"-"+kind+"-"+selectedPlatform+"-"+formatFilter+"-"+ageWindow} platform={selectedPlatform} title={mode==="trial"?"Trial Reel performance":platformName+" performance"} rows={selectedPlatform==="all"?A.groupPlatformSkits(rows).filter(row=>!query||[row.title,row.topic,...row.uploads.map(upload=>upload.title)].some(value=>String(value||"").toLowerCase().includes(query))):rows} scripts={scripts} loading={loading&&mode==="main"}
       openScript={id=>navigateToTask({id,navTab:"content",navSub:"content",navOpenId:id})}/>
   </section>;
 }
@@ -3119,7 +3135,7 @@ function HistoricalArchiveImport({data,setData,registry}){
         const next=historicalArchivePlan(result.values,current.content?.items||[]);
         // Recompute against current live state; never replace the entire workspace or lastPosted.
         const corrections=new Map(next.fix.map(item=>[item.id,item.postedAt]));
-        return {...current,content:{...current.content,items:[...(current.content?.items||[]).map(item=>corrections.has(item.id)?{...item,postedAt:corrections.get(item.id)}:item),...next.add]}};
+        return {...current,content:{...current.content,items:[...(current.content?.items||[]).map(item=>corrections.has(item.id)?{...item,postedAt:corrections.get(item.id)}:item),...next.add.map(item=>{const contentFormat=window.ContentFormat.classify(item, item.desc);return contentFormat?{...item,contentFormat}:item;})]}};
       });
       setMessage("Archive changes submitted: "+plan.add.length+" new scripts, "+plan.fix.length+" date corrections, "+plan.skipped.length+" skipped. Verify sync before linking metrics.");
     }catch(e){setMessage("Archive import stopped: "+(e?.message||"unknown error"));}
@@ -3541,7 +3557,7 @@ function TrialReelsModule({ data, setData, q = "", navigateToTask, registry, go,
   const importFile = async e => {const file=e.target.files?.[0];e.target.value='';if(!file)return;setError('');try{if(file.size>1000000)throw Error('Choose a library file smaller than 1 MB.');const raw=JSON.parse(await file.text());const next=T.importLibrary(items,raw,scripts);patchItems(current=>T.importLibrary(current,raw,scripts));setMessage('Library imported.');}catch(err){setError(err.message);}};
   const submitNew = e => {e.preventDefault();const f=new FormData(e.currentTarget);run(()=>{const raw={title:f.get('title'),skitId:f.get('skitId'),originalMediaId:f.get('originalMediaId'),originalUrl:f.get('originalUrl'),caption:f.get('caption'),sourceVideo:{fileId:f.get('fileId'),name:f.get('name')||'Video.mp4'},priorTrial:f.get('priorTrial')};const created=T.create(raw,scripts);if(items.some(i=>(created.skitId&&i.skitId===created.skitId)||i.originalMediaId===created.originalMediaId))throw Error('That skit or original reel is already in the library.');patchItems(current=>{if(current.some(i=>(created.skitId&&i.skitId===created.skitId)||i.originalMediaId===created.originalMediaId))return current;return [...current,created];});setAdd(false);setFocus(created.id);});};
   const metricTable = item => <div className="tr-table-scroll"><table className="tr-metrics"><thead><tr><th>Metric</th><th>Original lifetime</th><th>Trial</th></tr></thead><tbody>{[['Views','views'],['Reach','reach'],['Shares','shares'],['Saves','saved'],['Interactions','total_interactions'],['Followers gained','follows']].map(([label,key])=><tr key={key}><th>{label}</th><td>{number(item.originalMetrics?.[key])}</td><td>{item.trialMetrics?number(item.trialMetrics[key]):'Not measured'}</td></tr>)}<tr><th>Followers / 1,000 views</th><td>{T.followersPer1000(item.originalMetrics)?.toFixed(2) ?? 'Unavailable'}</td><td>{T.followersPer1000(item.trialMetrics)?.toFixed(2) ?? 'Not measured'}</td></tr></tbody></table><p className="tr-muted">Original measured: {item.originalMetrics?dateLabel(item.originalMetrics.asOf):'Not measured'}<br/>Trial measured: {item.trialMetrics?dateLabel(item.trialMetrics.asOf):'Not measured'}</p></div>;
-  const card = item => <article key={item.id} className="tr-card" draggable={canReschedule(item)||!T.eligibility(item)} onDragStart={e=>e.dataTransfer.setData('text/plain',item.id)}><span className="tr-status">{item.status === 'scheduled' ? trialCalendarState(item).label : item.status === 'planned' ? 'Planned, not queued' : item.status === 'posted' ? 'Trialled' : item.priorTrial==='yes'?'Already trialled':item.status}</span><h3><button className="tr-title" onClick={()=>setFocus(item.id)}>{item.title}</button></h3><p>{item.caption}</p><p className="tr-muted">{item.sourceVideo.width&&item.sourceVideo.height?`${item.sourceVideo.width} × ${item.sourceVideo.height} · `:''}{item.sourceVideo.bytes?`${(item.sourceVideo.bytes/1000000).toFixed(2)} MB`:''}</p><p className="tr-muted">Original: {item.originalPublishedAt?dateLabel(item.originalPublishedAt):'Date not linked'}</p><p className="tr-muted">{dateLabel(item.plannedAt)}{item.plannedAt?' SAST':''}</p><div className="tr-actions"><button onClick={()=>setFocus(item.id)}>Open reel</button><button disabled={!canReschedule(item)&&!!T.eligibility(item)} onClick={()=>openPlanner(item)}>{canReschedule(item)?'Reschedule':'Plan date'}</button></div></article>;
+  const card = item => <article key={item.id} className="tr-card" draggable={canReschedule(item)||!T.eligibility(item)} onDragStart={e=>e.dataTransfer.setData('text/plain',item.id)}><span className="tr-status">{item.status === 'scheduled' ? trialCalendarState(item).label : item.status === 'planned' ? 'Planned, not queued' : item.status === 'posted' ? 'Trialled' : item.priorTrial==='yes'?'Already trialled':item.status}</span><h3><button className="tr-title" onClick={()=>setFocus(item.id)}>{item.title}</button></h3><small className="tr-muted">{window.ContentFormat.label(window.ContentFormat.inherited(scriptMap,item.skitId))}</small><p>{item.caption}</p><p className="tr-muted">{item.sourceVideo.width&&item.sourceVideo.height?`${item.sourceVideo.width} × ${item.sourceVideo.height} · `:''}{item.sourceVideo.bytes?`${(item.sourceVideo.bytes/1000000).toFixed(2)} MB`:''}</p><p className="tr-muted">Original: {item.originalPublishedAt?dateLabel(item.originalPublishedAt):'Date not linked'}</p><p className="tr-muted">{dateLabel(item.plannedAt)}{item.plannedAt?' SAST':''}</p><div className="tr-actions"><button onClick={()=>setFocus(item.id)}>Open reel</button><button disabled={!canReschedule(item)&&!!T.eligibility(item)} onClick={()=>openPlanner(item)}>{canReschedule(item)?'Reschedule':'Plan date'}</button></div></article>;
   const changeMonth = delta => {const d=new Date(month+'-01T12:00:00Z');d.setUTCMonth(d.getUTCMonth()+delta);setMonth(d.toISOString().slice(0,7));};
   const monthStart = new Date(month+'-01T12:00:00Z'), days=new Date(Date.UTC(monthStart.getUTCFullYear(),monthStart.getUTCMonth()+1,0)).getUTCDate(), padding=monthStart.getUTCDay();
   const scriptMap = new Map(scripts.map(script=>[script.id,script]));
@@ -4293,7 +4309,7 @@ function AllyCRM() {
     const applyRemote = (snap) => {
       if (cancelled || !snap.exists || (snap.metadata && (snap.metadata.hasPendingWrites || snap.metadata.fromCache))) return false;
       const raw = snap.data();
-      const needsContentMigration = window.BrandContent.migrate(raw.ally) !== raw.ally;
+      const needsContentMigration = window.BrandContent.migrate(raw.ally) !== raw.ally || window.ContentFormat.migrate(raw.ally, scriptText) !== raw.ally;
       const remote = normaliseCloudData(raw);
       if (!remote) return false;
       const current = { ally: allyRef.current, mama: mamaRef.current };
@@ -6314,9 +6330,17 @@ function ScriptBox({ value, isHtml, open, onFocus, onChange, onToggle, big, plac
   );
 }
 
+function ContentFormatSelect({value,onChange}) {
+  const F=window.ContentFormat;
+  return <label onClick={e=>e.stopPropagation()} style={{display:"inline-flex",alignItems:"center",gap:6,color:MUT,fontSize:11}}>Content Format <select aria-label="Content Format" value={F.valid(value)} onChange={e=>onChange(e.target.value)} style={{...inputStyle,fontSize:11,padding:"2px 6px",color:F.valid(value)?C.ink:C.amber}}><option value="" disabled>Needs review</option>{F.formats.map(format=><option key={format} value={format}>{format}</option>)}</select></label>;
+}
+function ContentFormatFilter({value,onChange}) {
+  return <label style={{display:"inline-flex",alignItems:"center",gap:6,fontSize:12,color:MUT}}>Content Format <select aria-label="Filter content format" value={value} onChange={e=>onChange(e.target.value)} style={{...inputStyle,fontSize:12,padding:"4px 8px"}}><option value="all">All Content</option><option value="Character Skit">Character Skits</option><option value="Monologue">Monologues</option></select></label>;
+}
 function ContentModule({ data, setData, q, navRequest, onContentSchedule, registry, publishing, pipeline = "content" }) {
 const [stageByPipeline, setStageByPipeline] = useState({ content: "Ideas", brandContent: "Ideas", musicContent: "Ideas" });
 const [calendarFocus, setCalendarFocus] = useState(null);
+const [formatFilter,setFormatFilter]=useState("all");
 /* Keep existing dashboard/calendar links opening the selected item's actual stage. Each
    pipeline now has its own main tab, but still edits the same original data. */
 useEffect(() => {
@@ -6324,8 +6348,9 @@ useEffect(() => {
   const target = navRequest.navSub === "brandDeals" ? "brandContent" : navRequest.navSub || "content";
   if (target !== pipeline) return;
   const item = navRequest.navOpenId && ((data[pipeline] || {}).items || []).find((i) => i.id === navRequest.navOpenId);
-  if (item) setStageByPipeline((s) => ({ ...s, [pipeline]: CONTENT_STAGES.includes(item.status) ? item.status : "Ideas" }));
+  if (item) { setStageByPipeline((s) => ({ ...s, [pipeline]: CONTENT_STAGES.includes(item.status) ? item.status : "Ideas" })); }
 }, [navRequest, data, pipeline]);
+useEffect(()=>{if(navRequest?.navTab==="content")setFormatFilter("all");},[navRequest]);
 /* calendarItems/scheduled fed the deleted month-grid ContentCalendar and are gone with it.
    calendarFocus below survives: it is the full-screen item editor, still opened from elsewhere. */
 const openCalendarItem = (item) => setCalendarFocus({ pipelineKey: item.pipelineKey, id: item.id });
@@ -6354,7 +6379,8 @@ return (
     <nav className="content-stage-nav flex gap-2 mb-4 flex-wrap" aria-label="Content stage" style={{ justifyContent: "flex-start" }}>
       {(pipelineKey === "content" ? CONTENT_STAGES : [...CONTENT_COLS,"Posted"]).map((stageId) => <button key={stageId} data-stage={stageId} aria-pressed={stage===stageId} onClick={() => setStageByPipeline((s) => ({ ...s, [pipelineKey]: stageId }))} className="rounded-full px-3 py-1.5" style={{ background: stage === stageId ? CONTENT_TINT[stageId] || C.dark : C.card, border: `1px solid ${stage === stageId ? CONTENT_TINT[stageId] || C.dark : LINE}`, color: stage === stageId ? "#fff" : C.ink, cursor: "pointer", fontSize: 12, fontWeight: stage === stageId ? 700 : 500, fontFamily: "inherit" }}>{stageId === "Ideas" ? (pipelineKey === "brandContent" ? "Lead" : "Idea") : stageId === "Ready to Post" ? (pipelineKey === "content" ? "Ready to Post" : "To post") : stageId === "Posted" ? "Posted" : stageId}</button>)}
     </nav>
-    <ContentPipeline key={pipelineKey} data={data} setData={setData} q={q} pipelineKey={pipelineKey} heading={pipelineKey === "brandContent" ? "Brand Deals" : pipelineKey === "musicContent" ? "Music" : null} activeStage={stage} publishingWarnings={report?.warnings} onContentSchedule={onContentSchedule} />
+    {pipelineKey==="content" && <div className="flex gap-2 flex-wrap items-center mb-3"><ContentFormatFilter value={formatFilter} onChange={setFormatFilter}/>{data.content.items.some(i=>!window.ContentFormat.valid(i.contentFormat))&&<details className="tr-muted"><summary>{data.content.items.filter(i=>!window.ContentFormat.valid(i.contentFormat)).length} need format review</summary><ul>{data.content.items.filter(i=>!window.ContentFormat.valid(i.contentFormat)).map(i=><li key={i.id}>{i.title} · {i.status}</li>)}</ul></details>}</div>}
+    <ContentPipeline formatFilter={formatFilter} key={pipelineKey} data={data} setData={setData} q={q} pipelineKey={pipelineKey} heading={pipelineKey === "brandContent" ? "Brand Deals" : pipelineKey === "musicContent" ? "Music" : null} activeStage={stage} publishingWarnings={report?.warnings} onContentSchedule={onContentSchedule} />
   </>;
 })()}
 {calendarFocus && (() => {
@@ -6374,6 +6400,7 @@ return (
 </div>
 <div className="flex items-center gap-2 flex-wrap" style={{ fontSize: 11.5, color: MUT }}>
 <span style={{ color: CONTENT_TINT[item.status] || MUT, fontWeight: 600 }}>{item.status}</span>
+{calendarFocus.pipelineKey==="content"&&<ContentFormatSelect value={item.contentFormat} onChange={contentFormat=>patchFocused({contentFormat})}/>}
 <span style={{ color: PIPELINE_TINT[item.pipelineKey] || MUT }}>{PIPELINE_LABEL[item.pipelineKey]}</span>
 {calendarFocus.pipelineKey !== "content" && item.status !== "Posted" && <button onClick={() => { patchFocused({ status: "Posted", postedAt: todayISO() }); if (calendarFocus.pipelineKey !== "brandContent") setData((d) => ({ ...d, [calendarFocus.pipelineKey]: { ...d[calendarFocus.pipelineKey], lastPosted: todayISO() } })); }} className="rounded-full px-2.5 py-1" style={{ fontSize: 10.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", background: C.mint + "1a", border: "1px solid " + C.mint + "55", color: C.mint }}>✓ Posted</button>}
 </div>
@@ -6395,11 +6422,12 @@ return (
 </section>
 );
 }
-function ContentPipeline({ data, setData, q, pipelineKey, heading, focusId = null, activeStage = "Ideas", onContentSchedule, publishingWarnings }) {
+function ContentPipeline({ data, setData, q, pipelineKey, heading, focusId = null, activeStage = "Ideas", onContentSchedule, publishingWarnings, formatFilter = "all" }) {
   const content = data[pipelineKey];
   const h = contentHealth(content);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [draftFormat,setDraftFormat]=useState("");
   const [draftLinks, setDraftLinks] = useState([]);
   const [linkLabel, setLinkLabel] = useState("");
   const [linkUrl, setLinkUrl] = useState("");
@@ -6426,8 +6454,9 @@ function ContentPipeline({ data, setData, q, pipelineKey, heading, focusId = nul
     const links = trailing
       ? [...draftLinks, { id: uid(), url: trailing.startsWith("http") ? trailing : `https://${trailing}`, label: linkLabel.trim() || trailing.replace(/^https?:\/\//, "").slice(0, 30) }]
       : draftLinks;
-    patch({ items: [{ id: uid(), title: t, desc: TaskText.render(description.trim()), descHtml: true, links, status: "Ideas", created: todayISO(), due: null, scheduledFor: null, ...capturePriorityFields(priority, null) }, ...content.items] });
-    setTitle(""); setDescription(""); setDraftLinks([]); setLinkLabel(""); setLinkUrl(""); setPriority("Medium");
+    const contentFormat=pipelineKey==="content"?(draftFormat||window.ContentFormat.classify({title:t},scriptText(TaskText.render(description)))):"";
+    patch({ items: [{ id: uid(), title: t, ...(contentFormat?{contentFormat}:{}), desc: TaskText.render(description.trim()), descHtml: true, links, status: "Ideas", created: todayISO(), due: null, scheduledFor: null, ...capturePriorityFields(priority, null) }, ...content.items] });
+    setTitle(""); setDescription(""); setDraftFormat(""); setDraftLinks([]); setLinkLabel(""); setLinkUrl(""); setPriority("Medium");
   };
   const move = (id, dir) => setData((d) => {
     const items = d[pipelineKey].items.map((i) => {
@@ -6442,7 +6471,11 @@ function ContentPipeline({ data, setData, q, pipelineKey, heading, focusId = nul
     return { ...d, [pipelineKey]: { ...d[pipelineKey], items } };
   });
   const remove = (id) => patch({ items: content.items.filter((i) => i.id !== id) });
-  const updateItem = (id, p) => patch({ items: content.items.map((i) => (i.id === id ? { ...i, ...p } : i)) });
+  const updateItem = (id, p) => setData(d => ({...d,[pipelineKey]:{...d[pipelineKey],items:d[pipelineKey].items.map(i=>{
+    if(i.id!==id)return i;
+    const next={...i,...p};
+    return next;
+  })}}));
   const setPostDate = (item, date) => {
     /* A post date is the handoff into Ready to Post. Persist both values in the same update so the
        card cannot remain in an old stage while Upcoming content reads a different state. */
@@ -6476,7 +6509,7 @@ function ContentPipeline({ data, setData, q, pipelineKey, heading, focusId = nul
 
   return (
     <section style={{ width: "100%", margin: 0, textAlign: "left" }}>
-      {heading && <SectionHead title={heading} />}{expandedId && (() => { const item = content.items.find((z) => z.id === expandedId); if (!item) return null; return (<div onClick={() => { if (hasTextSelection()) return; setExpandedId(null); }} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}><div onClick={(e) => e.stopPropagation()} style={{ ...card, borderRadius: 16, padding: 20, width: "100%", maxWidth: 640, maxHeight: "85vh", display: "flex", flexDirection: "column", gap: 10, overflow: "auto" }}><div className="flex items-center gap-2"><div className="flex-1 min-w-0"><InlineEdit value={item.title} onChange={(v) => updateItem(item.id, { title: v })} strong /></div>{pipelineKey !== "content" && item.status === "Scheduled" && <button onClick={() => { updateItem(item.id, { status: "Ready to Post", due: null, scheduledAt: null }); setExpandedId(null); setTimeout(() => scrollAndHighlight(item.id), 90); }} style={{ ...iconBtn, padding: "5px 8px", border: "1px solid " + LINE, borderRadius: 8, fontSize: 10.5, color: C.sky }} title="Move back to Ready to Post">Unschedule and reschedule</button>}<button onClick={() => setExpandedId(null)} style={{ ...iconBtn, padding: 4 }} aria-label="Close"><X size={14} /></button></div><ScriptBox value={item.desc || ""} isHtml={!!item.descHtml} open big onFocus={() => openIfNot(item.id)} onChange={(v) => updateItem(item.id, { desc: v, descHtml: true })} onToggle={() => {}} /></div></div>); })()}
+      {heading && <SectionHead title={heading} />}{expandedId && (() => { const item = content.items.find((z) => z.id === expandedId); if (!item) return null; return (<div onClick={() => { if (hasTextSelection()) return; setExpandedId(null); }} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}><div onClick={(e) => e.stopPropagation()} style={{ ...card, borderRadius: 16, padding: 20, width: "100%", maxWidth: 640, maxHeight: "85vh", display: "flex", flexDirection: "column", gap: 10, overflow: "auto" }}><div className="flex items-center gap-2"><div className="flex-1 min-w-0"><InlineEdit value={item.title} onChange={(v) => updateItem(item.id, { title: v })} strong /></div>{pipelineKey !== "content" && item.status === "Scheduled" && <button onClick={() => { updateItem(item.id, { status: "Ready to Post", due: null, scheduledAt: null }); setExpandedId(null); setTimeout(() => scrollAndHighlight(item.id), 90); }} style={{ ...iconBtn, padding: "5px 8px", border: "1px solid " + LINE, borderRadius: 8, fontSize: 10.5, color: C.sky }} title="Move back to Ready to Post">Unschedule and reschedule</button>}<button onClick={() => setExpandedId(null)} style={{ ...iconBtn, padding: 4 }} aria-label="Close"><X size={14} /></button></div>{pipelineKey==="content"&&<ContentFormatSelect value={item.contentFormat} onChange={contentFormat=>updateItem(item.id,{contentFormat})}/>}<ScriptBox value={item.desc || ""} isHtml={!!item.descHtml} open big onFocus={() => openIfNot(item.id)} onChange={(v) => updateItem(item.id, { desc: v, descHtml: true })} onToggle={() => {}} /></div></div>); })()}
 
       {/* compact stat bar: since-post ring + message + inline legend, no separate donut card.
           The since-post runway clock is only meaningful for the personal content cadence, so it is
@@ -6545,6 +6578,7 @@ function ContentPipeline({ data, setData, q, pipelineKey, heading, focusId = nul
         <div className="flex gap-2 flex-wrap mb-2 items-center">
           <input value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder={pipelineKey === "brandContent" ? "Add a brand lead…" : "Drop a skit idea in the bank…"} className="flex-1 rounded-lg px-3 py-2" style={{ ...inputStyle, minWidth: 200, fontSize: 13.5 }} />
           {pipelineKey !== "brandContent" && <PrioritySelector value={priority} onChange={setPriority} withNA />}
+          {pipelineKey==="content"&&<ContentFormatSelect value={draftFormat||window.ContentFormat.classify({title},scriptText(TaskText.render(description)))} onChange={setDraftFormat}/>}
         </div>
         {draftLinks.length > 0 && (
           <div className="flex gap-1.5 flex-wrap mb-2">
@@ -6586,7 +6620,7 @@ function ContentPipeline({ data, setData, q, pipelineKey, heading, focusId = nul
 
       <div className="grid gap-0" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", background: LINE, gap: 1, border: `1px solid ${LINE}`, borderRadius: 14, overflow: "hidden" }}>
         {[activeStage].map((col) => {
-          let cItems = content.items.filter((i) => i.status === col);
+          let cItems = content.items.filter((i) => i.status === col && (pipelineKey!=="content"||window.ContentFormat.filter(i.contentFormat,formatFilter)));
           if (ql) cItems = cItems.filter((i) => i.title.toLowerCase().includes(ql));
           const setColumnCards = (open) => setOpenDesc((o) => ({ ...o, ...Object.fromEntries(cItems.map((i) => [i.id, open])) }));
           return (
@@ -6611,6 +6645,7 @@ function ContentPipeline({ data, setData, q, pipelineKey, heading, focusId = nul
                   return (
                   <div key={i.id} data-nav-id={i.id} onClick={toggleDesc} className="content-skit rounded-lg" style={{ cursor: "pointer", background: "rgba(255,255,255,0.035)", border: `1px solid ${LINE}`, borderLeft: `2px solid ${CONTENT_TINT[col]}`, borderRadius: 10, padding: "11px 13px" }}>
                     <InlineEdit value={i.title} onChange={(v) => updateItem(i.id, { title: v })} strong bubbleClicks />{livePost(i) && <span title={(pipelineKey==="content"&&i.status==="Ready to Post"?"Planned post date: ":"Post date: ") + i.scheduledFor} style={{ marginLeft: 6, fontSize: 12 }}>📅</span>}<button onClick={(e) => { e.stopPropagation(); setExpandedId(i.id); }} style={{ ...iconBtn, padding: 2, marginLeft: 6 }} aria-label="Expand description" title="Expand description to full screen">⤢</button>
+                    {pipelineKey==="content"&&<div style={{marginTop:5}}><ContentFormatSelect value={i.contentFormat} onChange={contentFormat=>updateItem(i.id,{contentFormat})}/></div>}
                     <ScriptBox value={i.desc || ""} isHtml={!!i.descHtml} open={descOpen} onFocus={() => openIfNot(i.id)} onChange={(v) => updateItem(i.id, { desc: v, descHtml: true })} onToggle={toggleDesc} />
                     <TaskAttachments taskId={i.id} attachments={i.attachments} onAdd={(file) => setData((d) => ({ ...d, [pipelineKey]: { ...d[pipelineKey], items: d[pipelineKey].items.map((item) => item.id === i.id ? { ...item, attachments: [...(item.attachments || []), file] } : item) } }))} onRemove={(id) => setData((d) => ({ ...d, [pipelineKey]: { ...d[pipelineKey], items: d[pipelineKey].items.map((item) => item.id === i.id ? { ...item, attachments: (item.attachments || []).filter((file) => file.id !== id) } : item) } }))} />
                     {links.length > 0 && (
