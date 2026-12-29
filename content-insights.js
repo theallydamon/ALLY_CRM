@@ -63,7 +63,7 @@
       match: row["Match status"] || "", url: row["Instagram reel URL"], published: row.Published,
       captured: row.Captured, age: age(row.Published, row.Captured), isRepost: /^(?:yes|repost)\b/i.test(row.Repost || ""),
       likes: metric(row.Likes), comments: metric(row.Comments), views: metric(row.Views), shares: metric(row.Shares), saved: metric(row.Saves),
-      reach: metric(row["Accounts reached (Meta API)"]), follows: metric(row.Follows),
+      reach: metric(row["Accounts reached (Meta API)"]), follows: metric(row.Follows), interactions: metric(row.Interactions), avgWatch: metric(row["Average watch time (sec)"]), duration: metric(row["Duration (sec)"]), retention: metric(row["Retention (%)"]), engagementRate: metric(row["Engagement rate (%)"]),
     }));
   }
 
@@ -80,8 +80,8 @@
       if (p==="tiktok"&&(!/^\d+$/.test(id)||url!=="https://www.tiktok.com/@theallydamon/video/"+id)) return null;
       if (p==="youtube"&&(!/^[\w-]{11}$/.test(id)||url!=="https://www.youtube.com/shorts/"+id)) return null;
       // Facebook CSV post IDs and reel permalink IDs are different identifiers. Only import reconciled skits into comedy analytics.
-      if (p==="facebook"&&(!/^\d+$/.test(id)||!/^https:\/\/www\.facebook\.com\/reel\/\d+\/?$/.test(url)||row["Content type"]!=="Skit"||!row["Skit ID"])) return null;
-      return {platform:p,id:p+":"+id,url,published:row.Published,captured:row.Captured,title:row["Skit title"]||"",skitId:row["Skit ID"]||"",titleEvidence:row["Title evidence"]||"Unverified",isRepost:row.Repost==="Yes",repostLabel:row.Repost==="Yes"?"Repost":"Not marked as repost",views:metric(row.Views),likes:metric(row.Likes),comments:metric(row.Comments),shares:metric(row.Shares),saved:metric(row.Saves),follows:metric(row.Follows),reach:metric(row.Reach),watchMinutes:metric(row["Watch time (min)"]),avgWatch:metric(row["Average watch time (sec)"])};
+      if (p==="facebook"&&(!/^\d+$/.test(id)||!/^https:\/\/www\.facebook\.com\/reel\/\d+\/?$/.test(url)||!["Skit","Monologue"].includes(row["Content type"])||!row["Skit ID"])) return null;
+      return {platform:p,id:p+":"+id,url,published:row.Published,captured:row.Captured,title:row["Skit title"]||"",skitId:row["Skit ID"]||"",titleEvidence:row["Title evidence"]||"Unverified",isRepost:row.Repost==="Yes",repostLabel:row.Repost==="Yes"?"Repost":"Not marked as repost",views:metric(row.Views),likes:metric(row.Likes),comments:metric(row.Comments),shares:metric(row.Shares),saved:metric(row.Saves),follows:metric(row.Follows),reach:metric(row.Reach),watchMinutes:metric(row["Watch time (min)"]),avgWatch:metric(row["Average watch time (sec)"]), duration:metric(row["Duration (sec)"]), engagementRate:metric(row["Engagement rate (%)"]), retention:metric(row["Retention (%)"]), interactions:metric(row.Interactions), age:age(row.Published,row.Captured)};
     }).filter(Boolean);
   }
 
@@ -115,10 +115,51 @@
       const lead = uploads.find(row=>row.canonicalTitle)||uploads.find(row=>row.titleVerified)||uploads[0];
       const dates = uploads.map(row=>row.published).filter(value=>Number.isFinite(asDay(value))).sort((a,b)=>asDay(a)-asDay(b));
       const combined = {id,skitId:lead.skitId,title:lead.canonicalTitle||lead.title,topic:lead.topic,
-        published:dates[0],uploads,unlinked:!lead.skitId};
+        published:dates[0],uploads,contentFormat:lead.contentFormat||"",unlinked:!lead.skitId};
       for (const key of combinedMetrics) combined[key]=summarizeUploads(uploads,key).total;
       return combined;
     });
+  }
+
+  // Capture age, not today's age. Never compare snapshots by publication date alone.
+  const ageWindows = [
+    ["all","All ages (overview)"],["0-2","0–2 days"],["3-7","3–7 days"],["8-14","8–14 days"],
+    ["15-30","15–30 days"],["31-60","31–60 days"],["61-90","61–90 days"],["91-180","91–180 days"],["181-365","181–365 days"],["366-","366+ days"]
+  ];
+  function inAgeWindow(row, window) {
+    if (!window || window==="all") return true;
+    const n=age(row.published,row.captured||row.asOf);
+    if(n===null)return false;
+    const [min,max]=window.split("-");
+    return n>=Number(min)&&(!max||n<=Number(max));
+  }
+  const cohortMetrics = {
+    views:["Views",r=>metric(r.views)], reach:["Reach",r=>metric(r.reach)],
+    avgWatch:["Average watch time (sec)",r=>metric(r.avgWatch)],
+    retention:["Retention (% of duration)",r=>metric(r.retention)??(metric(r.avgWatch)!==null&&metric(r.duration)>0?r.avgWatch/r.duration*100:null)],
+    engagementRate:["Reported engagement rate (%)",r=>metric(r.engagementRate)],
+    engagementPerView:["Interactions / views (%)",r=>{
+      const interaction=metric(r.interactions)??metric(r.total_interactions);
+      return interaction!==null&&metric(r.views)>0?interaction/r.views*100:null;
+    }],
+    likes:["Likes / 1,000 views",r=>rate(r.likes,r.views)],
+    comments:["Comments / 1,000 views",r=>rate(r.comments,r.views)],
+    shares:["Shares / 1,000 views",r=>rate(r.shares,r.views)],
+    saved:["Saves / 1,000 views",r=>rate(r.saved,r.views)],
+    follows:["Followers gained / 1,000 views",r=>rate(r.follows,r.views)]
+  };
+  function formatCohorts(rows, platform, window) {
+    const scoped=dedupeUploads(rows.filter(row=>row.platform===platform&&inAgeWindow(row,window)));
+    const formats=["Character Skit","Monologue"];
+    return {unknown:scoped.filter(row=>!formats.includes(row.contentFormat)).length, cohorts:formats.map(format=>{
+      const uploads=scoped.filter(row=>row.contentFormat===format);
+      const metrics=Object.fromEntries(Object.entries(cohortMetrics).map(([key,[,read]])=>{
+        const values=uploads.map(read).filter(value=>Number.isFinite(value)).sort((a,b)=>a-b);
+        const middle=Math.floor(values.length/2);
+        return [key,{count:values.length,median:values.length?(values[middle]+values[(values.length-1)>>1])/2:null}];
+      }));
+      return {format,count:uploads.length,metrics};
+    })};
   }
 
   function readSignals(values) {
@@ -152,7 +193,7 @@
       const comparable = originalAge !== null && originalAge === trialAge && Boolean(original && item.trialMetrics);
       const useSheet = fromSheet?.views != null && (!original || asDay(fromSheet.captured) > asDay(original.asOf));
       return {
-        id: item.id, skitId: item.skitId || fromSheet?.skitId, title: item.title, originalUrl: item.originalUrl,
+        id: item.id, skitId: item.skitId || (/^Matched(?: \(cover\))?$/i.test(fromSheet?.match||"")?fromSheet.skitId:undefined), title: item.title, originalUrl: item.originalUrl,
         postedAt: item.postedAt, trialUrl: item.trialUrl, trial: item.trialMetrics, trialAge, comparable,
         original: comparable || !useSheet ? original : { ...fromSheet, asOf: fromSheet.captured },
         originalAge: comparable || !useSheet ? originalAge : fromSheet.age,
@@ -181,7 +222,7 @@
     });
   }
 
-  const api = { age, asDay, rate, shortcode, topicFor, readMetrics, crossPlatformReelLink, readCrossPlatformPosts, combinedMetrics, platformNames, dedupeUploads, summarizeUploads, groupPlatformSkits, readSignals, trialCodes, trialComparisons, groupedRates };
+  const api = { age, asDay, rate, shortcode, topicFor, ageWindows, inAgeWindow, cohortMetrics, formatCohorts, readMetrics, crossPlatformReelLink, readCrossPlatformPosts, combinedMetrics, platformNames, dedupeUploads, summarizeUploads, groupPlatformSkits, readSignals, trialCodes, trialComparisons, groupedRates };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.ContentInsights = api;
 })(typeof window === "object" ? window : globalThis);
